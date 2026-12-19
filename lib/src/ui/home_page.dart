@@ -310,7 +310,8 @@ class _HomePageState extends State<HomePage> {
                 if (!controller.isElevated) ...<Widget>[
                   const SizedBox(width: 6),
                   Tooltip(
-                    message: '当前非管理员权限，点击提权重启以正常创建 WinTUN 网卡',
+                    message:
+                        '当前非管理员权限，点击提权重启以正常创建 ${controller.platformTarget.tunDriverLabel} 网卡',
                     child: InkWell(
                       borderRadius: BorderRadius.circular(999),
                       onTap: () => controller.relaunchAsAdmin(),
@@ -682,7 +683,7 @@ class _HomePageState extends State<HomePage> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              '未检测到 Win64 EasyTier 内核',
+                              '未检测到 ${controller.platformTarget.displayLabel} EasyTier 内核',
                               style: TextStyle(
                                 fontSize: 12,
                                 color: scheme.onSecondaryContainer,
@@ -1239,7 +1240,8 @@ class _HomePageState extends State<HomePage> {
                               SelectableText(
                                 prompt.userCode,
                                 style: TextStyle(
-                                  fontFamily: 'Consolas',
+                                  fontFamily: AppTheme.monoFontFamily,
+                                  fontFamilyFallback: AppTheme.monoFontFallback,
                                   fontSize: 22,
                                   fontWeight: FontWeight.w700,
                                   letterSpacing: 3,
@@ -1693,7 +1695,8 @@ class _HomePageState extends State<HomePage> {
                               child: SelectableText(
                                 state.activeRoomCode,
                                 style: TextStyle(
-                                  fontFamily: 'Consolas',
+                                  fontFamily: AppTheme.monoFontFamily,
+                                  fontFamilyFallback: AppTheme.monoFontFallback,
                                   fontSize: 15,
                                   fontWeight: FontWeight.w700,
                                   color: scheme.primary,
@@ -1745,7 +1748,8 @@ class _HomePageState extends State<HomePage> {
                                     ? '127.0.0.1'
                                     : state.localJoinAddress,
                                 style: TextStyle(
-                                  fontFamily: 'Consolas',
+                                  fontFamily: AppTheme.monoFontFamily,
+                                  fontFamilyFallback: AppTheme.monoFontFallback,
                                   fontSize: 15,
                                   fontWeight: FontWeight.w700,
                                   color: scheme.primary,
@@ -1827,7 +1831,11 @@ class _HomePageState extends State<HomePage> {
             TextField(
               controller: _tcRoomCodeCtrl,
               focusNode: _tcRoomCodeFocus,
-              style: const TextStyle(fontFamily: 'Consolas', fontSize: 12.5),
+              style: const TextStyle(
+                fontFamily: AppTheme.monoFontFamily,
+                fontFamilyFallback: AppTheme.monoFontFallback,
+                fontSize: 12.5,
+              ),
               decoration: InputDecoration(
                 labelText: isHost ? '房间邀请码（可选，留空自动生成）' : '房间邀请码（必填）',
                 hintText: 'U/XXXX-XXXX-XXXX-XXXX',

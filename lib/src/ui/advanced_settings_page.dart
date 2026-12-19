@@ -840,8 +840,14 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
                 borderRadius: BorderRadius.circular(16),
               ),
               child: SelectableText(
-                c.toRedactedCommandPreview(),
-                style: const TextStyle(fontFamily: 'Consolas', fontSize: 11.5),
+                c.toRedactedCommandPreview(
+                  executable: widget.controller.coreExecutableName,
+                ),
+                style: const TextStyle(
+                  fontFamily: AppTheme.monoFontFamily,
+                  fontFamilyFallback: AppTheme.monoFontFallback,
+                  fontSize: 11.5,
+                ),
               ),
             ),
             const SizedBox(height: 10),
@@ -850,7 +856,11 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
                 OutlinedButton.icon(
                   onPressed: () async {
                     await Clipboard.setData(
-                      ClipboardData(text: c.toRedactedCommandPreview()),
+                      ClipboardData(
+                        text: c.toRedactedCommandPreview(
+                          executable: widget.controller.coreExecutableName,
+                        ),
+                      ),
                     );
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -1040,7 +1050,8 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
                         child: SelectableText(
                           widget.controller.machineId,
                           style: const TextStyle(
-                            fontFamily: 'Consolas',
+                            fontFamily: AppTheme.monoFontFamily,
+                            fontFamilyFallback: AppTheme.monoFontFallback,
                             fontSize: 12,
                           ),
                         ),
@@ -1144,6 +1155,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
     final t = controller.terracottaConfig;
     final publicNodes = controller.terracottaPublicNodes;
     final preview = t.toRedactedCommandPreview(
+      executable: controller.coreExecutableName,
       extraPublicNodes: controller.terracottaDynamicNodes,
     );
 
@@ -1324,7 +1336,8 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
                           child: SelectableText(
                             node,
                             style: const TextStyle(
-                              fontFamily: 'Consolas',
+                              fontFamily: AppTheme.monoFontFamily,
+                              fontFamilyFallback: AppTheme.monoFontFallback,
                               fontSize: 11.5,
                               height: 1.35,
                             ),
@@ -1380,7 +1393,8 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
                   child: SelectableText(
                     preview,
                     style: const TextStyle(
-                      fontFamily: 'Consolas',
+                      fontFamily: AppTheme.monoFontFamily,
+                      fontFamilyFallback: AppTheme.monoFontFallback,
                       fontSize: 11.5,
                       height: 1.4,
                     ),
@@ -1429,6 +1443,14 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
     final s = widget.controller.settings;
     final binaries = widget.controller.binaries;
     final progress = widget.controller.downloadProgress;
+    final platformTarget = widget.controller.platformTarget;
+    final coreName = widget.controller.coreExecutableName;
+    final cliName = widget.controller.cliExecutableName;
+    final executableTypeGroups = platformTarget.isWindows
+        ? const <XTypeGroup>[
+            XTypeGroup(label: 'Executable', extensions: <String>['exe']),
+          ]
+        : const <XTypeGroup>[];
 
     return ListView(
       padding: const EdgeInsets.all(14),
@@ -1439,9 +1461,38 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                const Text(
-                  'Win64 EasyTier 内核来源',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                Row(
+                  children: <Widget>[
+                    const Expanded(
+                      child: Text(
+                        'EasyTier 内核来源',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.secondaryContainer,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        platformTarget.displayLabel,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: Theme.of(
+                            context,
+                          ).colorScheme.onSecondaryContainer,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 10),
                 SegmentedButton<CoreBinarySource>(
@@ -1538,8 +1589,8 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
                                 ),
                                 label: Text(
                                   binaries?.isReady == true
-                                      ? '重新下载 / 更新 Win64 内核'
-                                      : '立即下载 Win64 内核',
+                                      ? '重新下载 / 更新内核'
+                                      : '立即下载内核',
                                 ),
                               ),
                             ],
@@ -1555,8 +1606,8 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
                                   Expanded(
                                     child: TextField(
                                       controller: _customCorePathCtrl,
-                                      decoration: const InputDecoration(
-                                        labelText: 'easytier-core.exe 路径',
+                                      decoration: InputDecoration(
+                                        labelText: '$coreName 路径',
                                       ),
                                       onChanged: (v) =>
                                           widget.controller.updateSettings(
@@ -1568,12 +1619,8 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
                                   OutlinedButton(
                                     onPressed: () async {
                                       final picked = await openFile(
-                                        acceptedTypeGroups: const <XTypeGroup>[
-                                          XTypeGroup(
-                                            label: 'Executable',
-                                            extensions: <String>['exe'],
-                                          ),
-                                        ],
+                                        acceptedTypeGroups:
+                                            executableTypeGroups,
                                       );
                                       if (picked != null) {
                                         _customCorePathCtrl.text = picked.path;
@@ -1594,9 +1641,8 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
                                   Expanded(
                                     child: TextField(
                                       controller: _customCliPathCtrl,
-                                      decoration: const InputDecoration(
-                                        labelText:
-                                            'easytier-cli.exe 路径 (留空自动同目录匹配)',
+                                      decoration: InputDecoration(
+                                        labelText: '$cliName 路径 (留空自动同目录匹配)',
                                       ),
                                       onChanged: (v) =>
                                           widget.controller.updateSettings(
@@ -1608,12 +1654,8 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
                                   OutlinedButton(
                                     onPressed: () async {
                                       final picked = await openFile(
-                                        acceptedTypeGroups: const <XTypeGroup>[
-                                          XTypeGroup(
-                                            label: 'Executable',
-                                            extensions: <String>['exe'],
-                                          ),
-                                        ],
+                                        acceptedTypeGroups:
+                                            executableTypeGroups,
                                       );
                                       if (picked != null) {
                                         _customCliPathCtrl.text = picked.path;
@@ -1652,9 +1694,12 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          'easytier-core: ${binaries.coreExists ? '已就绪' : '缺失'}  ·  '
-                          'easytier-cli: ${binaries.cliExists ? '已就绪' : '缺失'}  ·  '
-                          'wintun.dll: ${binaries.wintunExists ? '已就绪' : '未检测到'}',
+                          platformTarget.isWindows
+                              ? 'easytier-core: ${binaries.coreExists ? '已就绪' : '缺失'}  ·  '
+                                    'easytier-cli: ${binaries.cliExists ? '已就绪' : '缺失'}  ·  '
+                                    'wintun.dll: ${binaries.wintunExists ? '已就绪' : '未检测到'}'
+                              : 'easytier-core: ${binaries.coreExists ? '已就绪' : '缺失'}  ·  '
+                                    'easytier-cli: ${binaries.cliExists ? '已就绪' : '缺失'}',
                           style: const TextStyle(fontSize: 11.5),
                         ),
                       ],
@@ -1734,8 +1779,8 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
                     Expanded(
                       child: Text(
                         widget.controller.isElevated
-                            ? '当前已具备管理员权限（WinTUN 可正常创建）'
-                            : '当前非管理员权限，WinTUN 虚拟网卡创建可能失败',
+                            ? '当前已具备管理员权限（${platformTarget.tunDriverLabel} 可正常创建）'
+                            : '当前非管理员权限，${platformTarget.tunDriverLabel} 虚拟网卡创建可能失败',
                         style: const TextStyle(fontSize: 12),
                       ),
                     ),

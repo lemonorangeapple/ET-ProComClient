@@ -27,7 +27,26 @@ class AppTheme {
     'Microsoft YaHei UI',
     'Segoe UI',
     'PingFang SC',
+    'Hiragino Sans GB',
+    'Noto Sans CJK SC',
+    'Noto Sans SC',
+    'WenQuanYi Micro Hei',
+    'Ubuntu',
+    'DejaVu Sans',
     'sans-serif',
+  ];
+
+  static const String monoFontFamily = 'JetBrains Mono';
+
+  static const List<String> monoFontFallback = <String>[
+    'Consolas',
+    'SF Mono',
+    'Menlo',
+    'Monaco',
+    'Liberation Mono',
+    'DejaVu Sans Mono',
+    'Noto Sans Mono',
+    'monospace',
   ];
 
   static ThemeData light({ClientEdition edition = ClientEdition.community}) {

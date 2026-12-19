@@ -133,5 +133,149 @@ void main() {
       expect(resolved.cliPath, cliFile.path);
       expect(resolved.isReady, isTrue);
     });
+
+    test('maps all 6 OS/arch targets to official EasyTier release zip names', () {
+      const cases = <(CorePlatformTarget, String, String, String)>[
+        (
+          CorePlatformTarget(os: CorePlatformOs.windows, arch: CoreCpuArch.x64),
+          'easytier-windows-x86_64-v2.6.4.zip',
+          'easytier-core.exe',
+          'WinTUN',
+        ),
+        (
+          CorePlatformTarget(
+            os: CorePlatformOs.windows,
+            arch: CoreCpuArch.arm64,
+          ),
+          'easytier-windows-arm64-v2.6.4.zip',
+          'easytier-core.exe',
+          'WinTUN',
+        ),
+        (
+          CorePlatformTarget(os: CorePlatformOs.linux, arch: CoreCpuArch.x64),
+          'easytier-linux-x86_64-v2.6.4.zip',
+          'easytier-core',
+          'TUN',
+        ),
+        (
+          CorePlatformTarget(os: CorePlatformOs.linux, arch: CoreCpuArch.arm64),
+          'easytier-linux-aarch64-v2.6.4.zip',
+          'easytier-core',
+          'TUN',
+        ),
+        (
+          CorePlatformTarget(os: CorePlatformOs.macos, arch: CoreCpuArch.x64),
+          'easytier-macos-x86_64-v2.6.4.zip',
+          'easytier-core',
+          'utun',
+        ),
+        (
+          CorePlatformTarget(os: CorePlatformOs.macos, arch: CoreCpuArch.arm64),
+          'easytier-macos-aarch64-v2.6.4.zip',
+          'easytier-core',
+          'utun',
+        ),
+      ];
+
+      for (final (target, expectedAsset, expectedCore, expectedTun) in cases) {
+        expect(target.assetFileName('2.6.4'), expectedAsset);
+        expect(target.coreExecutableName, expectedCore);
+        expect(target.tunDriverLabel, expectedTun);
+
+        final manager = CoreBinaryManager(
+          supportDirProvider: () async => tempDir,
+          platformTargetOverride: target,
+        );
+        final candidates = manager.buildDownloadCandidates(
+          version: 'v2.6.4',
+          mirror: DownloadMirror.github,
+        );
+        expect(candidates, hasLength(1));
+        expect(candidates.first.url.path, endsWith('/$expectedAsset'));
+      }
+    });
+
+    test('parses CPU architecture from Platform.version and Windows env', () {
+      expect(
+        CorePlatformTarget.parseArchFromVersion('3.14.0 (stable) "linux_x64"'),
+        CoreCpuArch.x64,
+      );
+      expect(
+        CorePlatformTarget.parseArchFromVersion(
+          '3.14.0 (stable) "macos_arm64"',
+        ),
+        CoreCpuArch.arm64,
+      );
+      expect(
+        CorePlatformTarget.parseArchFromVersion(
+          '3.14.0 (stable) "linux_aarch64"',
+        ),
+        CoreCpuArch.arm64,
+      );
+      expect(
+        CorePlatformTarget.parseArchFromVersion(
+          '3.14.0 (stable) "windows_x64"',
+          windowsProcessorArch: 'ARM64',
+        ),
+        CoreCpuArch.arm64,
+      );
+    });
+
+    test('runs chmod +x after Unix extraction and checks elevation via id -u',
+        () async {
+      final zipBytes = buildSampleZip(<String, String>{
+        'easytier-linux-aarch64/easytier-core': 'CORE',
+        'easytier-linux-aarch64/easytier-cli': 'CLI',
+      });
+
+      final commands = <String>[];
+      final mockClient = MockClient.streaming((request, _) async {
+        expect(
+          request.url.path,
+          endsWith('/easytier-linux-aarch64-v2.6.4.zip'),
+        );
+        return http.StreamedResponse(
+          Stream<List<int>>.fromIterable(<List<int>>[zipBytes]),
+          200,
+          contentLength: zipBytes.length,
+        );
+      });
+
+      final manager = CoreBinaryManager(
+        supportDirProvider: () async => tempDir,
+        httpClient: mockClient,
+        platformTargetOverride: const CorePlatformTarget(
+          os: CorePlatformOs.linux,
+          arch: CoreCpuArch.arm64,
+        ),
+        commandExecutor: (exe, args) async {
+          commands.add('$exe ${args.join(' ')}');
+          if (exe == 'id') {
+            return ProcessResult(1, 0, '1000\n', '');
+          }
+          return ProcessResult(1, 0, '', '');
+        },
+      );
+
+      final resolved = await manager.downloadAndInstallCore(
+        version: '2.6.4',
+        mirror: DownloadMirror.github,
+        onProgress: (_) {},
+      );
+
+      expect(resolved.coreExists, isTrue);
+      expect(resolved.cliExists, isTrue);
+      expect(resolved.wintunExists, isFalse);
+      expect(
+        commands,
+        containsAll(<String>[
+          'chmod +x ${resolved.corePath}',
+          'chmod +x ${resolved.cliPath}',
+        ]),
+      );
+
+      expect(await manager.checkIsElevated(), isFalse);
+      expect(commands.last, 'id -u');
+    });
   });
 }
