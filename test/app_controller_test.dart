@@ -5,11 +5,13 @@ import 'dart:io';
 import 'package:et_procom_client/src/models/app_mode.dart';
 import 'package:et_procom_client/src/models/community_config.dart';
 import 'package:et_procom_client/src/models/pro_models.dart';
+import 'package:et_procom_client/src/models/terracotta_models.dart';
 import 'package:et_procom_client/src/services/core_binary_manager.dart';
 import 'package:et_procom_client/src/services/core_process_runner.dart';
 import 'package:et_procom_client/src/services/core_status_poller.dart';
 import 'package:et_procom_client/src/services/pro_console_client.dart';
 import 'package:et_procom_client/src/services/settings_store.dart';
+import 'package:et_procom_client/src/services/terracotta_scaffolding_service.dart';
 import 'package:et_procom_client/src/services/tray_service.dart';
 import 'package:et_procom_client/src/state/app_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -422,6 +424,193 @@ void main() {
       await controller.shutdown();
       expect(spawned[2].killed, isTrue);
       controller.dispose();
+    },
+  );
+
+  test(
+    'Terracotta Host/Guest lifecycle, Scaffolding handshake, port-forward, and 3-way switching',
+    () async {
+      final launchedCommands = <List<String>>[];
+      final spawned = <_FakeProcess>[];
+      final portForwardCommands = <List<String>>[];
+
+      // Real loopback Scaffolding server simulating a remote Host
+      final remoteHostServer = TerracottaScaffoldingServer(
+        mcPort: 25588,
+        hostProfile: const TerracottaPlayerProfile(
+          machineId: 'remote-host-id',
+          name: 'RemoteHost',
+          vendor: 'TerracottaTest',
+          kind: 'HOST',
+        ),
+      );
+      final remoteScaffoldingPort = await remoteHostServer.start(bindPort: 0);
+
+      final coreDir = Directory(p.join(tempDir.path, 'core'));
+      File(p.join(coreDir.path, 'easytier-core')).writeAsStringSync('exe');
+      File(p.join(coreDir.path, 'easytier-cli')).writeAsStringSync('exe');
+
+      final settingsStore = SettingsStore(
+        supportDirProvider: () async => tempDir,
+      );
+      await settingsStore.saveCommunityConfig(
+        const CommunityConfig(networkName: 'comm-net', networkSecret: 'pw'),
+      );
+      final room = TerracottaRoom.create();
+      await settingsStore.saveTerracottaConfig(
+        TerracottaConfig(
+          role: TerracottaRole.host,
+          roomCode: room.code,
+          playerName: 'LocalHost',
+          hostPort: 25565,
+          enableLanBroadcast: false,
+        ),
+      );
+
+      final controller = AppController(
+        settingsStore: settingsStore,
+        binaryManager: CoreBinaryManager(
+          supportDirProvider: () async => tempDir,
+          isWindowsOverride: false, // Test non-elevated works via --no-tun
+          commandExecutor: (_, _) async => ProcessResult(1, 0, '2.6.4', ''),
+        ),
+        proConsoleClient: ProConsoleClient(
+          httpClient: MockClient((_) async => http.Response('{}', 404)),
+        ),
+        processRunner: CoreProcessRunner(
+          isWindowsOverride: false,
+          processStarter: (exe, args, {workingDirectory}) async {
+            launchedCommands.add(args);
+            final proc = _FakeProcess(300 + spawned.length);
+            spawned.add(proc);
+            return proc;
+          },
+        ),
+        statusPoller: CoreStatusPoller(
+          cliExecutor: (_, args) async {
+            if (args.contains('peer')) {
+              return ProcessResult(
+                1,
+                0,
+                jsonEncode(<Map<String, dynamic>>[
+                  <String, dynamic>{
+                    'ipv4': '10.144.144.1',
+                    'hostname':
+                        'scaffolding-mc-server-$remoteScaffoldingPort',
+                    'cost': 'p2p',
+                    'lat_ms': '10.2',
+                  },
+                ]),
+                '',
+              );
+            }
+            return ProcessResult(1, 0, '{}', '');
+          },
+        ),
+        portForwarder: TerracottaPortForwarder(
+          cliExecutor: (_, args) async {
+            portForwardCommands.add(args);
+            return ProcessResult(1, 0, 'ok', '');
+          },
+        ),
+        terracottaNodeListService: TerracottaNodeListService(
+          regionOverride: 'CN',
+          httpClient: MockClient((request) async {
+            if (request.url.toString() == TerracottaConfig.hmclNodeListUrl) {
+              return http.Response(
+                jsonEncode(<Map<String, dynamic>>[
+                  <String, dynamic>{
+                    'url': 'tcp://hmcl-cn.example.net:11010',
+                    'region': 'CN',
+                  },
+                  <String, dynamic>{
+                    'url': 'tcp://hmcl-us.example.net:11010',
+                    'region': 'US',
+                  },
+                ]),
+                200,
+              );
+            }
+            return http.Response('[]', 200);
+          }),
+        ),
+        terracottaClientConnector: (host, _) =>
+            TerracottaScaffoldingClient.connect(host, remoteScaffoldingPort),
+        trayService: NoopTrayService(),
+        terracottaDiscoveryPollInterval: const Duration(milliseconds: 20),
+        terracottaPingRetryInterval: const Duration(milliseconds: 20),
+        terracottaHeartbeatInterval: const Duration(seconds: 60),
+      );
+
+      try {
+        await controller.initialize();
+
+        // 1. Start in Community, then switch mutually exclusively to Terracotta Host
+        await controller.connect();
+        expect(controller.snapshot.activeEdition, ClientEdition.community);
+        expect(controller.snapshot.phase, ConnectionPhase.connected);
+
+        await controller.switchEdition(ClientEdition.terracotta);
+        expect(spawned[0].killed, isTrue);
+        expect(controller.snapshot.activeEdition, ClientEdition.terracotta);
+        expect(controller.snapshot.phase, ConnectionPhase.connected);
+        expect(controller.terracottaState.activeRole, TerracottaRole.host);
+        expect(controller.terracottaState.activeRoomCode, room.code);
+        expect(controller.snapshot.virtualIpv4, '10.144.144.1');
+        expect(launchedCommands[1], contains('--no-tun'));
+        expect(launchedCommands[1], contains(room.networkName));
+        expect(
+          launchedCommands[1],
+          containsAllInOrder(<String>['--peers', 'tcp://hmcl-cn.example.net:11010']),
+        );
+        expect(
+          launchedCommands[1],
+          isNot(contains('tcp://hmcl-us.example.net:11010')),
+        );
+        for (final node in TerracottaConfig.builtinPublicNodes) {
+          expect(launchedCommands[1], containsAllInOrder(<String>['--peers', node]));
+        }
+        expect(
+          controller.logs.map((e) => e.message).join('\n'),
+          isNot(contains(room.networkSecret)),
+        );
+
+        // 2. Disconnect, switch to Guest role, verify discovery + port-forward + handshake
+        await controller.disconnect();
+        expect(spawned[1].killed, isTrue);
+
+        await controller.updateTerracottaConfig(
+          controller.terracottaConfig.copyWith(
+            role: TerracottaRole.guest,
+            roomCode: room.code,
+            playerName: 'GuestPlayer',
+          ),
+        );
+        await controller.connect();
+
+        expect(controller.snapshot.phase, ConnectionPhase.connected);
+        expect(controller.terracottaState.activeRole, TerracottaRole.guest);
+        expect(controller.terracottaState.remoteMcPort, 25588);
+        expect(
+          controller.terracottaState.localJoinAddress,
+          startsWith('127.0.0.1'),
+        );
+        expect(
+          controller.terracottaState.profiles.map((p) => p.name),
+          containsAll(<String>['RemoteHost', 'GuestPlayer']),
+        );
+        // 1 TCP scaffolding forward + 1 TCP MC forward + 1 UDP MC forward
+        expect(portForwardCommands, hasLength(3));
+        expect(portForwardCommands[0], contains('tcp'));
+        expect(portForwardCommands[1], contains('tcp'));
+        expect(portForwardCommands[2], contains('udp'));
+
+        await controller.shutdown();
+        expect(spawned[2].killed, isTrue);
+      } finally {
+        controller.dispose();
+        await remoteHostServer.stop();
+      }
     },
   );
 }

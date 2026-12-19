@@ -1,6 +1,7 @@
 enum ClientEdition {
   community('community', '社区版', '社区'),
-  pro('pro', 'Pro 版', 'Pro');
+  pro('pro', 'Pro 版', 'Pro'),
+  terracotta('terracotta', '陶瓦联机', '陶瓦');
 
   const ClientEdition(this.id, this.label, this.shortLabel);
 
@@ -11,6 +12,7 @@ enum ClientEdition {
   static ClientEdition fromId(String? value) {
     return switch (value?.trim().toLowerCase()) {
       'pro' => ClientEdition.pro,
+      'terracotta' => ClientEdition.terracotta,
       _ => ClientEdition.community,
     };
   }

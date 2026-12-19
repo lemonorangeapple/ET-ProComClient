@@ -33,6 +33,7 @@ flutter:
     - assets/icons/tray_idle.ico
     - assets/icons/tray_community.ico
     - assets/icons/tray_pro.ico
+    - assets/icons/tray_terracotta.ico
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

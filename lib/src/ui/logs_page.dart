@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/app_mode.dart';
 import '../state/app_controller.dart';
 import '../theme/app_theme.dart';
+import 'motion.dart';
 
 class LogsPage extends StatefulWidget {
   const LogsPage({super.key, required this.controller});
@@ -58,27 +59,56 @@ class _LogsPageState extends State<LogsPage> {
           });
         }
 
+        final scheme = Theme.of(context).colorScheme;
+        final tonalIconStyle = IconButton.styleFrom(
+          backgroundColor: scheme.surfaceContainerHigh,
+          foregroundColor: scheme.onSurfaceVariant,
+          minimumSize: const Size(36, 36),
+          fixedSize: const Size(36, 36),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          padding: EdgeInsets.zero,
+        );
+
         return Scaffold(
           appBar: AppBar(
             title: const Text(
               '运行日志',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700),
             ),
             actions: <Widget>[
-              IconButton(
+              IconButton.filledTonal(
                 tooltip: _autoScroll ? '自动滚动：开' : '自动滚动：关',
+                style: tonalIconStyle,
                 onPressed: () {
                   setState(() => _autoScroll = !_autoScroll);
                 },
-                icon: Icon(
-                  _autoScroll
-                      ? Icons.vertical_align_bottom_rounded
-                      : Icons.pause_circle_outline_rounded,
-                  size: 20,
+                icon: AnimatedSwitcher(
+                  duration: AppMotion.fast,
+                  switchInCurve: AppMotion.emphasizedDecelerate,
+                  switchOutCurve: AppMotion.emphasizedAccelerate,
+                  transitionBuilder: (child, animation) => FadeTransition(
+                    opacity: animation,
+                    child: ScaleTransition(
+                      scale: Tween<double>(
+                        begin: 0.72,
+                        end: 1.0,
+                      ).animate(animation),
+                      child: child,
+                    ),
+                  ),
+                  child: Icon(
+                    _autoScroll
+                        ? Icons.vertical_align_bottom_rounded
+                        : Icons.pause_circle_outline_rounded,
+                    key: ValueKey<bool>(_autoScroll),
+                    size: 19,
+                  ),
                 ),
               ),
-              IconButton(
+              const SizedBox(width: 6),
+              IconButton.filledTonal(
                 tooltip: '复制全部日志',
+                style: tonalIconStyle,
                 onPressed: filtered.isEmpty
                     ? null
                     : () async {
@@ -92,16 +122,18 @@ class _LogsPageState extends State<LogsPage> {
                           );
                         }
                       },
-                icon: const Icon(Icons.copy_all_rounded, size: 20),
+                icon: const Icon(Icons.copy_all_rounded, size: 19),
               ),
-              IconButton(
+              const SizedBox(width: 6),
+              IconButton.filledTonal(
                 tooltip: '清空日志',
+                style: tonalIconStyle,
                 onPressed: allLogs.isEmpty
                     ? null
                     : () => widget.controller.clearLogs(),
-                icon: const Icon(Icons.delete_outline_rounded, size: 20),
+                icon: const Icon(Icons.delete_outline_rounded, size: 19),
               ),
-              const SizedBox(width: 4),
+              const SizedBox(width: 12),
             ],
           ),
           body: Padding(
@@ -117,7 +149,24 @@ class _LogsPageState extends State<LogsPage> {
                         onChanged: (_) => setState(() {}),
                         decoration: InputDecoration(
                           hintText: '搜索关键词或模块名...',
+                          filled: true,
+                          fillColor: scheme.surfaceContainerHigh,
                           prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(999),
+                            borderSide: BorderSide.none,
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(999),
+                            borderSide: BorderSide.none,
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(999),
+                            borderSide: BorderSide(
+                              color: scheme.primary,
+                              width: 1.5,
+                            ),
+                          ),
                           suffixIcon: _searchController.text.isEmpty
                               ? null
                               : IconButton(
@@ -132,9 +181,10 @@ class _LogsPageState extends State<LogsPage> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Wrap(
                   spacing: 6,
+                  runSpacing: 6,
                   children: <Widget>[
                     _LevelChip(
                       label: '全部 (${allLogs.length})',
@@ -161,60 +211,68 @@ class _LogsPageState extends State<LogsPage> {
                 const SizedBox(height: 10),
                 Expanded(
                   child: Card(
-                    child: filtered.isEmpty
-                        ? Center(
-                            child: Text(
-                              '暂无日志记录',
-                              style: Theme.of(context).textTheme.bodyMedium,
-                            ),
-                          )
-                        : SelectionArea(
-                            child: ListView.builder(
-                              controller: _scrollController,
-                              padding: const EdgeInsets.all(10),
-                              itemCount: filtered.length,
-                              itemBuilder: (context, index) {
-                                final entry = filtered[index];
-                                final levelColor = switch (entry.level) {
-                                  LogLevel.error => AppColors.error,
-                                  LogLevel.warn => AppColors.warning,
-                                  LogLevel.info => AppColors.communityAccent,
-                                  LogLevel.debug => Theme.of(
-                                    context,
-                                  ).colorScheme.outline,
-                                };
-                                return Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 2,
-                                  ),
-                                  child: Text.rich(
-                                    TextSpan(
-                                      style: const TextStyle(
-                                        fontFamily: 'Consolas',
-                                        fontSize: 11.5,
-                                        height: 1.35,
-                                      ),
-                                      children: <InlineSpan>[
-                                        TextSpan(
-                                          text: '[${entry.level.label}] ',
-                                          style: TextStyle(
-                                            color: levelColor,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                        TextSpan(
-                                          text: entry.formatLine().replaceFirst(
-                                            '[${entry.level.label}]',
-                                            '',
-                                          ),
-                                        ),
-                                      ],
+                    child: AnimatedSwitcher(
+                      duration: AppMotion.fast,
+                      switchInCurve: AppMotion.emphasizedDecelerate,
+                      switchOutCurve: AppMotion.emphasizedAccelerate,
+                      child: filtered.isEmpty
+                          ? Center(
+                              key: const ValueKey<String>('empty'),
+                              child: Text(
+                                '暂无日志记录',
+                                style: Theme.of(context).textTheme.bodyMedium
+                                    ?.copyWith(color: scheme.onSurfaceVariant),
+                              ),
+                            )
+                          : SelectionArea(
+                              key: const ValueKey<String>('list'),
+                              child: ListView.builder(
+                                controller: _scrollController,
+                                padding: const EdgeInsets.all(14),
+                                itemCount: filtered.length,
+                                itemBuilder: (context, index) {
+                                  final entry = filtered[index];
+                                  final levelColor = switch (entry.level) {
+                                    LogLevel.error => scheme.error,
+                                    LogLevel.warn => AppColors.warning,
+                                    LogLevel.info => AppColors.communityAccent,
+                                    LogLevel.debug => scheme.outline,
+                                  };
+                                  return Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 2,
                                     ),
-                                  ),
-                                );
-                              },
+                                    child: Text.rich(
+                                      TextSpan(
+                                        style: const TextStyle(
+                                          fontFamily: 'Consolas',
+                                          fontSize: 11.5,
+                                          height: 1.38,
+                                        ),
+                                        children: <InlineSpan>[
+                                          TextSpan(
+                                            text: '[${entry.level.label}] ',
+                                            style: TextStyle(
+                                              color: levelColor,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          TextSpan(
+                                            text: entry
+                                                .formatLine()
+                                                .replaceFirst(
+                                                  '[${entry.level.label}]',
+                                                  '',
+                                                ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
                             ),
-                          ),
+                    ),
                   ),
                 ),
               ],
@@ -239,9 +297,21 @@ class _LevelChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return ChoiceChip(
-      label: Text(label, style: const TextStyle(fontSize: 11.5)),
+      label: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11.5,
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+        ),
+      ),
       selected: selected,
+      showCheckmark: false,
+      shape: const StadiumBorder(),
+      side: BorderSide.none,
+      backgroundColor: scheme.surfaceContainerHigh,
+      selectedColor: scheme.secondaryContainer,
       onSelected: (_) => onTap(),
       visualDensity: VisualDensity.compact,
       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,

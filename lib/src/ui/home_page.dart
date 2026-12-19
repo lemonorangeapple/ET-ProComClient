@@ -7,10 +7,12 @@ import '../models/app_mode.dart';
 import '../models/app_settings.dart';
 import '../models/community_config.dart';
 import '../models/pro_models.dart';
+import '../models/terracotta_models.dart';
 import '../state/app_controller.dart';
 import '../theme/app_theme.dart';
 import 'advanced_settings_page.dart';
 import 'logs_page.dart';
+import 'motion.dart';
 import 'peers_page.dart';
 
 class HomePage extends StatefulWidget {
@@ -35,6 +37,9 @@ class _HomePageState extends State<HomePage> {
   late final TextEditingController _hostnameCtrl;
   late final TextEditingController _manualServerCtrl;
   late final TextEditingController _manualTokenCtrl;
+  late final TextEditingController _tcRoomCodeCtrl;
+  late final TextEditingController _tcHostPortCtrl;
+  late final TextEditingController _tcPlayerNameCtrl;
 
   final FocusNode _networkNameFocus = FocusNode();
   final FocusNode _networkSecretFocus = FocusNode();
@@ -43,15 +48,22 @@ class _HomePageState extends State<HomePage> {
   final FocusNode _hostnameFocus = FocusNode();
   final FocusNode _manualServerFocus = FocusNode();
   final FocusNode _manualTokenFocus = FocusNode();
+  final FocusNode _tcRoomCodeFocus = FocusNode();
+  final FocusNode _tcHostPortFocus = FocusNode();
+  final FocusNode _tcPlayerNameFocus = FocusNode();
 
   bool _hideCommunitySecret = true;
   bool _hideProToken = true;
+  int _lastEditionIndex = 0;
+  double _slideDirection = 1.0;
 
   @override
   void initState() {
     super.initState();
+    _lastEditionIndex = widget.controller.settings.activeEdition.index;
     final c = widget.controller.communityConfig;
     final p = widget.controller.proConfig;
+    final t = widget.controller.terracottaConfig;
     _networkNameCtrl = TextEditingController(text: c.networkName);
     _networkSecretCtrl = TextEditingController(text: c.networkSecret);
     _peerUrisCtrl = TextEditingController(text: c.peerUris.join('\n'));
@@ -59,6 +71,9 @@ class _HomePageState extends State<HomePage> {
     _hostnameCtrl = TextEditingController(text: c.hostname);
     _manualServerCtrl = TextEditingController(text: p.manualConfigServer);
     _manualTokenCtrl = TextEditingController(text: p.manualBootstrapToken);
+    _tcRoomCodeCtrl = TextEditingController(text: t.roomCode);
+    _tcHostPortCtrl = TextEditingController(text: t.hostPort.toString());
+    _tcPlayerNameCtrl = TextEditingController(text: t.playerName);
   }
 
   @override
@@ -70,6 +85,9 @@ class _HomePageState extends State<HomePage> {
     _hostnameCtrl.dispose();
     _manualServerCtrl.dispose();
     _manualTokenCtrl.dispose();
+    _tcRoomCodeCtrl.dispose();
+    _tcHostPortCtrl.dispose();
+    _tcPlayerNameCtrl.dispose();
     _networkNameFocus.dispose();
     _networkSecretFocus.dispose();
     _peerUrisFocus.dispose();
@@ -77,12 +95,16 @@ class _HomePageState extends State<HomePage> {
     _hostnameFocus.dispose();
     _manualServerFocus.dispose();
     _manualTokenFocus.dispose();
+    _tcRoomCodeFocus.dispose();
+    _tcHostPortFocus.dispose();
+    _tcPlayerNameFocus.dispose();
     super.dispose();
   }
 
   void _syncTextControllers() {
     final c = widget.controller.communityConfig;
     final p = widget.controller.proConfig;
+    final t = widget.controller.terracottaConfig;
     _syncIfUnfocused(_networkNameCtrl, _networkNameFocus, c.networkName);
     _syncIfUnfocused(_networkSecretCtrl, _networkSecretFocus, c.networkSecret);
     _syncIfUnfocused(_peerUrisCtrl, _peerUrisFocus, c.peerUris.join('\n'));
@@ -98,6 +120,13 @@ class _HomePageState extends State<HomePage> {
       _manualTokenFocus,
       p.manualBootstrapToken,
     );
+    _syncIfUnfocused(_tcRoomCodeCtrl, _tcRoomCodeFocus, t.roomCode);
+    _syncIfUnfocused(
+      _tcHostPortCtrl,
+      _tcHostPortFocus,
+      t.hostPort.toString(),
+    );
+    _syncIfUnfocused(_tcPlayerNameCtrl, _tcPlayerNameFocus, t.playerName);
   }
 
   void _syncIfUnfocused(
@@ -111,9 +140,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _openRoute(Widget page) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => page),
-    );
+    Navigator.of(context).push(buildMaterialYouRoute<void>(page));
   }
 
   @override
@@ -127,8 +154,28 @@ class _HomePageState extends State<HomePage> {
         final settings = controller.settings;
         final snapshot = controller.snapshot;
         final edition = settings.activeEdition;
+        if (edition.index != _lastEditionIndex) {
+          _slideDirection = edition.index > _lastEditionIndex ? 1.0 : -1.0;
+          _lastEditionIndex = edition.index;
+        }
+        final slideDir = _slideDirection;
         final accent = AppColors.accentFor(edition);
         final advCount = controller.communityConfig.advancedOptionCount;
+
+        final quickCard = switch (edition) {
+          ClientEdition.community => KeyedSubtree(
+            key: const ValueKey<ClientEdition>(ClientEdition.community),
+            child: _buildCommunityQuickCard(context, controller, advCount),
+          ),
+          ClientEdition.pro => KeyedSubtree(
+            key: const ValueKey<ClientEdition>(ClientEdition.pro),
+            child: _buildProQuickCard(context, controller),
+          ),
+          ClientEdition.terracotta => KeyedSubtree(
+            key: const ValueKey<ClientEdition>(ClientEdition.terracotta),
+            child: _buildTerracottaQuickCard(context, controller),
+          ),
+        };
 
         return Scaffold(
           body: SafeArea(
@@ -156,14 +203,44 @@ class _HomePageState extends State<HomePage> {
                           accent,
                         ),
                         const SizedBox(height: 12),
-                        if (edition == ClientEdition.community)
-                          _buildCommunityQuickCard(
-                            context,
-                            controller,
-                            advCount,
-                          )
-                        else
-                          _buildProQuickCard(context, controller),
+                        AnimatedSize(
+                          duration: AppMotion.medium,
+                          curve: AppMotion.emphasizedDecelerate,
+                          alignment: Alignment.topCenter,
+                          clipBehavior: Clip.none,
+                          child: AnimatedSwitcher(
+                            duration: AppMotion.medium,
+                            switchInCurve: AppMotion.emphasizedDecelerate,
+                            switchOutCurve: AppMotion.emphasizedAccelerate,
+                            layoutBuilder: (currentChild, previousChildren) {
+                              return Stack(
+                                alignment: Alignment.topCenter,
+                                children: <Widget>[
+                                  ...previousChildren,
+                                  ?currentChild,
+                                ],
+                              );
+                            },
+                            transitionBuilder: (child, animation) {
+                              final isIncoming = child.key == quickCard.key;
+                              final beginOffset = Offset(
+                                isIncoming ? 0.05 * slideDir : -0.04 * slideDir,
+                                0,
+                              );
+                              return FadeTransition(
+                                opacity: animation,
+                                child: SlideTransition(
+                                  position: Tween<Offset>(
+                                    begin: beginOffset,
+                                    end: Offset.zero,
+                                  ).animate(animation),
+                                  child: child,
+                                ),
+                              );
+                            },
+                            child: quickCard,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -183,97 +260,120 @@ class _HomePageState extends State<HomePage> {
     ConnectionSnapshot snapshot,
     int advCount,
   ) {
+    final scheme = Theme.of(context).colorScheme;
     final peerCount = snapshot.remotePeers.length;
+    final tonalIconStyle = IconButton.styleFrom(
+      backgroundColor: scheme.surfaceContainerHigh,
+      foregroundColor: scheme.onSurfaceVariant,
+      minimumSize: const Size(36, 36),
+      fixedSize: const Size(36, 36),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      padding: EdgeInsets.zero,
+    );
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 10, 6),
+      padding: const EdgeInsets.fromLTRB(16, 10, 12, 8),
       child: Row(
         children: <Widget>[
-          Container(
-            width: 28,
-            height: 28,
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+            width: 32,
+            height: 32,
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: <Color>[
-                  AppColors.communityAccent,
-                  AppColors.proAccent,
-                ],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(8),
+              color: scheme.primaryContainer,
+              borderRadius: BorderRadius.circular(11),
             ),
-            child: const Icon(
+            child: Icon(
               Icons.hub_rounded,
-              color: Colors.white,
-              size: 16,
+              color: scheme.onPrimaryContainer,
+              size: 18,
             ),
           ),
           const SizedBox(width: 9),
-          const Text(
-            'ET-ProComClient',
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-          ),
-          if (!controller.isElevated) ...<Widget>[
-            const SizedBox(width: 8),
-            Tooltip(
-              message: '当前非管理员权限，点击提权重启以正常创建 WinTUN 网卡',
-              child: InkWell(
-                borderRadius: BorderRadius.circular(999),
-                onTap: () => controller.relaunchAsAdmin(),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.warning.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: AppColors.warning.withValues(alpha: 0.4),
-                    ),
-                  ),
-                  child: const Text(
-                    '提权重启',
+          Expanded(
+            child: Row(
+              children: <Widget>[
+                Flexible(
+                  child: Text(
+                    'ET-ProComClient',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.warning,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: scheme.onSurface,
+                      letterSpacing: -0.2,
                     ),
                   ),
                 ),
-              ),
+                if (!controller.isElevated) ...<Widget>[
+                  const SizedBox(width: 6),
+                  Tooltip(
+                    message: '当前非管理员权限，点击提权重启以正常创建 WinTUN 网卡',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () => controller.relaunchAsAdmin(),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: scheme.tertiaryContainer,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '提权重启',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            color: scheme.onTertiaryContainer,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
-          ],
-          const Spacer(),
-          IconButton(
+          ),
+          const SizedBox(width: 6),
+          IconButton.filledTonal(
             tooltip: '节点详情',
+            style: tonalIconStyle,
             onPressed: () => _openRoute(PeersPage(controller: controller)),
             icon: Badge(
               isLabelVisible: peerCount > 0,
               label: Text('$peerCount'),
-              child: const Icon(Icons.devices_rounded, size: 20),
+              child: const Icon(Icons.devices_rounded, size: 19),
             ),
           ),
-          IconButton(
+          const SizedBox(width: 6),
+          IconButton.filledTonal(
             tooltip: '运行日志',
+            style: tonalIconStyle,
             onPressed: () => _openRoute(LogsPage(controller: controller)),
-            icon: const Icon(Icons.article_outlined, size: 20),
+            icon: const Icon(Icons.article_outlined, size: 19),
           ),
-          IconButton(
+          const SizedBox(width: 6),
+          IconButton.filledTonal(
             tooltip: '高级设置',
+            style: tonalIconStyle,
             onPressed: () => _openRoute(
               AdvancedSettingsPage(
                 controller: controller,
-                initialTab:
-                    controller.settings.activeEdition == ClientEdition.pro
-                        ? 1
-                        : 0,
+                initialTab: switch (controller.settings.activeEdition) {
+                  ClientEdition.community => 0,
+                  ClientEdition.pro => 1,
+                  ClientEdition.terracotta => 2,
+                },
               ),
             ),
             icon: Badge(
               isLabelVisible: advCount > 0,
               smallSize: 7,
-              child: const Icon(Icons.tune_rounded, size: 20),
+              child: const Icon(Icons.tune_rounded, size: 19),
             ),
           ),
         ],
@@ -288,44 +388,27 @@ class _HomePageState extends State<HomePage> {
     ConnectionSnapshot snapshot,
   ) {
     final busy = snapshot.phase.isBusy;
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: Theme.of(
-          context,
-        ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Theme.of(context).dividerColor),
-      ),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: _EditionSegmentButton(
-              label: '社区版',
-              selected: edition == ClientEdition.community,
-              accent: AppColors.communityAccent,
-              connectedDot:
-                  edition == ClientEdition.community &&
-                  snapshot.phase == ConnectionPhase.connected,
-              enabled: !busy,
-              onTap: () => controller.switchEdition(ClientEdition.community),
-            ),
-          ),
-          const SizedBox(width: 4),
-          Expanded(
-            child: _EditionSegmentButton(
-              label: 'Pro 版',
-              selected: edition == ClientEdition.pro,
-              accent: AppColors.proAccent,
-              connectedDot:
-                  edition == ClientEdition.pro &&
-                  snapshot.phase == ConnectionPhase.connected,
-              enabled: !busy,
-              onTap: () => controller.switchEdition(ClientEdition.pro),
-            ),
-          ),
-        ],
-      ),
+    final isConnected = snapshot.phase == ConnectionPhase.connected;
+    return SlidingPillBar(
+      selectedIndex: edition.index,
+      enabled: !busy,
+      segments: <SlidingPillSegment>[
+        SlidingPillSegment(
+          label: '社区版',
+          connectedDot: edition == ClientEdition.community && isConnected,
+          onTap: () => controller.switchEdition(ClientEdition.community),
+        ),
+        SlidingPillSegment(
+          label: 'Pro 版',
+          connectedDot: edition == ClientEdition.pro && isConnected,
+          onTap: () => controller.switchEdition(ClientEdition.pro),
+        ),
+        SlidingPillSegment(
+          label: '陶瓦联机',
+          connectedDot: edition == ClientEdition.terracotta && isConnected,
+          onTap: () => controller.switchEdition(ClientEdition.terracotta),
+        ),
+      ],
     );
   }
 
@@ -336,6 +419,8 @@ class _HomePageState extends State<HomePage> {
     ClientEdition edition,
     Color accent,
   ) {
+    final scheme = Theme.of(context).colorScheme;
+    final isLight = Theme.of(context).brightness == Brightness.light;
     final isConnected = snapshot.phase == ConnectionPhase.connected;
     final isActive = snapshot.phase.isActive;
     final isBusy = snapshot.phase.isBusy;
@@ -343,154 +428,220 @@ class _HomePageState extends State<HomePage> {
         controller.binaries?.isReady == false &&
         controller.settings.coreBinarySource == CoreBinarySource.managed;
     final progress = controller.downloadProgress;
+    final hasError =
+        snapshot.errorDetail != null && snapshot.errorDetail!.isNotEmpty;
+
+    final heroSurfaceColor = isConnected
+        ? Color.lerp(scheme.surfaceContainerLow, scheme.primaryContainer, 0.48)
+        : scheme.surfaceContainerLow;
 
     final buttonColor = isConnected
-        ? accent
-        : isActive
-        ? accent.withValues(alpha: 0.85)
-        : Theme.of(context).colorScheme.surfaceContainerHighest;
+        ? scheme.primary
+        : isBusy
+        ? scheme.secondaryContainer
+        : scheme.primaryContainer;
 
-    final foregroundColor = isActive
-        ? Colors.white
-        : Theme.of(context).colorScheme.onSurface;
+    final foregroundColor = isConnected
+        ? scheme.onPrimary
+        : isBusy
+        ? scheme.onSecondaryContainer
+        : scheme.onPrimaryContainer;
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                InkWell(
-                  borderRadius: BorderRadius.circular(18),
-                  onTap: isBusy ? null : () => controller.toggleConnection(),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
-                    width: 68,
-                    height: 68,
-                    decoration: BoxDecoration(
-                      color: buttonColor,
-                      borderRadius: BorderRadius.circular(18),
-                      boxShadow: isConnected
-                          ? <BoxShadow>[
-                              BoxShadow(
-                                color: accent.withValues(alpha: 0.28),
-                                blurRadius: 14,
-                                offset: const Offset(0, 4),
+    final buttonRadius = isConnected ? 34.0 : (isBusy ? 28.0 : 22.0);
+    final metricTileColor = isLight
+        ? scheme.surfaceContainerLowest
+        : scheme.surface.withValues(alpha: 0.72);
+    final powerKey = isBusy ? 'busy' : (isActive ? 'active' : 'idle');
+
+    return AnimatedContainer(
+      duration: AppMotion.medium,
+      curve: AppMotion.emphasized,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: heroSurfaceColor,
+        borderRadius: BorderRadius.circular(28),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              TactilePressScale(
+                pressedScale: 0.92,
+                enabled: !isBusy,
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(buttonRadius),
+                    onTap: isBusy ? null : () => controller.toggleConnection(),
+                    child: AnimatedContainer(
+                      duration: AppMotion.emphasizedDuration,
+                      curve: AppMotion.emphasizedDecelerate,
+                      width: 68,
+                      height: 68,
+                      decoration: BoxDecoration(
+                        color: buttonColor,
+                        borderRadius: BorderRadius.circular(buttonRadius),
+                      ),
+                      child: Center(
+                        child: AnimatedSwitcher(
+                          duration: AppMotion.fast,
+                          switchInCurve: AppMotion.emphasizedDecelerate,
+                          switchOutCurve: AppMotion.emphasizedAccelerate,
+                          transitionBuilder: (child, animation) {
+                            return FadeTransition(
+                              opacity: animation,
+                              child: ScaleTransition(
+                                scale: Tween<double>(
+                                  begin: 0.78,
+                                  end: 1.0,
+                                ).animate(animation),
+                                child: child,
                               ),
-                            ]
-                          : null,
-                    ),
-                    child: Center(
-                      child: isBusy
-                          ? SizedBox(
-                              width: 24,
-                              height: 24,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.5,
-                                color: foregroundColor,
-                              ),
-                            )
-                          : Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                Icon(
-                                  Icons.power_settings_new_rounded,
-                                  size: 26,
-                                  color: foregroundColor,
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  isActive ? '断开' : '连接',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
+                            );
+                          },
+                          child: isBusy
+                              ? SizedBox(
+                                  key: ValueKey<String>(powerKey),
+                                  width: 24,
+                                  height: 24,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.5,
                                     color: foregroundColor,
                                   ),
+                                )
+                              : Column(
+                                  key: ValueKey<String>(powerKey),
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    Icon(
+                                      Icons.power_settings_new_rounded,
+                                      size: 26,
+                                      color: foregroundColor,
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      isActive ? '断开' : '连接',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: foregroundColor,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ],
-                            ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Row(
-                        children: <Widget>[
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: isConnected
-                                  ? accent
-                                  : snapshot.phase == ConnectionPhase.error
-                                  ? AppColors.error
-                                  : isBusy
-                                  ? AppColors.warning
-                                  : Theme.of(context).colorScheme.outline,
-                            ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Row(
+                      children: <Widget>[
+                        AnimatedContainer(
+                          duration: AppMotion.medium,
+                          curve: AppMotion.emphasized,
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: isConnected
+                                ? scheme.primary
+                                : snapshot.phase == ConnectionPhase.error
+                                ? scheme.error
+                                : isBusy
+                                ? AppColors.warning
+                                : scheme.outline,
                           ),
-                          const SizedBox(width: 6),
-                          Expanded(
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: AnimatedSwitcher(
+                            duration: AppMotion.fast,
+                            switchInCurve: AppMotion.emphasizedDecelerate,
+                            switchOutCurve: AppMotion.emphasizedAccelerate,
+                            layoutBuilder: (currentChild, previousChildren) {
+                              return Stack(
+                                alignment: Alignment.centerLeft,
+                                children: <Widget>[
+                                  ...previousChildren,
+                                  ?currentChild,
+                                ],
+                              );
+                            },
+                            transitionBuilder: (child, animation) {
+                              return FadeTransition(
+                                opacity: animation,
+                                child: SlideTransition(
+                                  position: Tween<Offset>(
+                                    begin: const Offset(0, 0.25),
+                                    end: Offset.zero,
+                                  ).animate(animation),
+                                  child: child,
+                                ),
+                              );
+                            },
                             child: Text(
                               snapshot.statusMessage,
+                              key: ValueKey<String>(snapshot.statusMessage),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 14.5,
+                              style: TextStyle(
+                                fontSize: 15,
                                 fontWeight: FontWeight.w700,
+                                color: scheme.onSurface,
                               ),
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        snapshot.activeNetworkLabel.isNotEmpty
-                            ? '${edition.label} · ${snapshot.activeNetworkLabel}'
-                            : '${edition.label} · 单网络模式',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                      if (snapshot.hostname.isNotEmpty) ...<Widget>[
-                        const SizedBox(height: 2),
-                        Text(
-                          '节点名：${snapshot.hostname}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSurfaceVariant,
                           ),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      snapshot.activeNetworkLabel.isNotEmpty
+                          ? '${edition.label} · ${snapshot.activeNetworkLabel}'
+                          : '${edition.label} · 单网络模式',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    if (snapshot.hostname.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 2),
+                      Text(
+                        '节点名：${snapshot.hostname}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
                     ],
-                  ),
+                  ],
                 ),
-              ],
-            ),
-            if (binariesMissing || progress != null) ...<Widget>[
-              const SizedBox(height: 12),
-              Container(
+              ),
+            ],
+          ),
+          SmoothExpand(
+            show: binariesMissing || progress != null,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Container(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
+                  horizontal: 12,
+                  vertical: 10,
                 ),
                 decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: accent.withValues(alpha: 0.25)),
+                  color: scheme.secondaryContainer,
+                  borderRadius: BorderRadius.circular(18),
                 ),
                 child: progress != null
                     ? Column(
@@ -501,14 +652,18 @@ class _HomePageState extends State<HomePage> {
                               Expanded(
                                 child: Text(
                                   progress.stageMessage,
-                                  style: const TextStyle(fontSize: 11.5),
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: scheme.onSecondaryContainer,
+                                  ),
                                 ),
                               ),
                               Text(
                                 formatByteCount(progress.downloadedBytes),
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
+                                  fontWeight: FontWeight.w700,
+                                  color: scheme.onSecondaryContainer,
                                 ),
                               ),
                             ],
@@ -519,12 +674,19 @@ class _HomePageState extends State<HomePage> {
                       )
                     : Row(
                         children: <Widget>[
-                          const Icon(Icons.download_for_offline_outlined, size: 18),
+                          Icon(
+                            Icons.download_for_offline_outlined,
+                            size: 18,
+                            color: scheme.onSecondaryContainer,
+                          ),
                           const SizedBox(width: 8),
-                          const Expanded(
+                          Expanded(
                             child: Text(
                               '未检测到 Win64 EasyTier 内核',
-                              style: TextStyle(fontSize: 12),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: scheme.onSecondaryContainer,
+                              ),
                             ),
                           ),
                           FilledButton(
@@ -547,58 +709,53 @@ class _HomePageState extends State<HomePage> {
                         ],
                       ),
               ),
-            ],
-            if (snapshot.errorDetail != null &&
-                snapshot.errorDetail!.isNotEmpty) ...<Widget>[
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(10),
+            ),
+          ),
+          SmoothExpand(
+            show: hasError,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Container(
+                padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: AppColors.error.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: AppColors.error.withValues(alpha: 0.32),
-                  ),
+                  color: scheme.errorContainer,
+                  borderRadius: BorderRadius.circular(18),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    const Icon(
+                    Icon(
                       Icons.error_outline_rounded,
                       size: 16,
-                      color: AppColors.error,
+                      color: scheme.onErrorContainer,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: SelectableText(
-                        snapshot.errorDetail!,
-                        style: const TextStyle(
+                        snapshot.errorDetail ?? '',
+                        style: TextStyle(
                           fontSize: 11.5,
-                          color: AppColors.error,
+                          color: scheme.onErrorContainer,
                         ),
                       ),
                     ),
                   ],
                 ),
               ),
-            ],
-            if (isConnected) ...<Widget>[
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 9,
-                ),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest
-                      .withValues(alpha: 0.42),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Row(
-                  children: <Widget>[
-                    Expanded(
+            ),
+          ),
+          SmoothExpand(
+            show: isConnected,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Material(
+                      color: metricTileColor,
+                      borderRadius: BorderRadius.circular(16),
                       child: InkWell(
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: BorderRadius.circular(16),
                         onTap: snapshot.virtualIpv4.isEmpty
                             ? null
                             : () async {
@@ -615,28 +772,56 @@ class _HomePageState extends State<HomePage> {
                                   );
                                 }
                               },
-                        child: _HeroMetric(
-                          label: '虚拟 IP',
-                          value: snapshot.virtualIpv4.isEmpty
-                              ? '分配中...'
-                              : snapshot.virtualIpv4,
-                          accent: accent,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          child: _HeroMetric(
+                            label: '虚拟 IP',
+                            value: snapshot.virtualIpv4.isEmpty
+                                ? '分配中...'
+                                : snapshot.virtualIpv4,
+                            accent: scheme.primary,
+                          ),
                         ),
                       ),
                     ),
-                    Expanded(
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Material(
+                      color: metricTileColor,
+                      borderRadius: BorderRadius.circular(16),
                       child: InkWell(
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: BorderRadius.circular(16),
                         onTap: () =>
                             _openRoute(PeersPage(controller: controller)),
-                        child: _HeroMetric(
-                          label: '在线节点',
-                          value:
-                              '${snapshot.remotePeers.length}（P2P ${snapshot.p2pPeerCount}）',
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          child: _HeroMetric(
+                            label: '在线节点',
+                            value:
+                                '${snapshot.remotePeers.length}（P2P ${snapshot.p2pPeerCount}）',
+                          ),
                         ),
                       ),
                     ),
-                    Expanded(
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: metricTileColor,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
                       child: _HeroMetric(
                         label: '实时速率',
                         value:
@@ -644,12 +829,12 @@ class _HomePageState extends State<HomePage> {
                         maxLines: 2,
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
-          ],
-        ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -659,18 +844,37 @@ class _HomePageState extends State<HomePage> {
     AppController controller,
     int advCount,
   ) {
+    final scheme = Theme.of(context).colorScheme;
     final c = controller.communityConfig;
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Row(
               children: <Widget>[
-                const Text(
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: scheme.secondaryContainer,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    Icons.hub_outlined,
+                    size: 16,
+                    color: scheme.onSecondaryContainer,
+                  ),
+                ),
+                const SizedBox(width: 9),
+                Text(
                   '单网络基础参数',
-                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: scheme.onSurface,
+                  ),
                 ),
                 const Spacer(),
                 if (controller.snapshot.phase.isActive)
@@ -678,12 +882,12 @@ class _HomePageState extends State<HomePage> {
                     '修改参数后重连生效',
                     style: TextStyle(
                       fontSize: 11,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      color: scheme.onSurfaceVariant,
                     ),
                   ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
             TextField(
               controller: _networkNameCtrl,
               focusNode: _networkNameFocus,
@@ -726,35 +930,12 @@ class _HomePageState extends State<HomePage> {
               maxLines: 2,
               decoration: const InputDecoration(
                 labelText: 'Peer URI（--peers，每行一个）',
-                hintText: CommunityConfig.defaultPublicPeerUri,
+                hintText: '例如：tcp://peer.example.com:11010',
               ),
               onChanged: (v) => controller.updateCommunityConfig(
                 c.copyWith(
                   peerUris: CommunityConfig.parseLineSeparatedItems(v),
                 ),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: ActionChip(
-                avatar: const Icon(Icons.add_link_rounded, size: 15),
-                label: const Text(
-                  '填入官方公共节点',
-                  style: TextStyle(fontSize: 11),
-                ),
-                visualDensity: VisualDensity.compact,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                onPressed: () {
-                  final items = List<String>.from(c.peerUris);
-                  if (!items.contains(CommunityConfig.defaultPublicPeerUri)) {
-                    items.add(CommunityConfig.defaultPublicPeerUri);
-                  }
-                  _peerUrisCtrl.text = items.join('\n');
-                  controller.updateCommunityConfig(
-                    c.copyWith(peerUris: items),
-                  );
-                },
               ),
             ),
             const SizedBox(height: 8),
@@ -777,76 +958,91 @@ class _HomePageState extends State<HomePage> {
               ],
             ),
             const SizedBox(height: 4),
-            Row(
-              children: <Widget>[
-                if (!c.dhcp) ...<Widget>[
-                  Expanded(
-                    child: TextField(
-                      controller: _ipv4Ctrl,
-                      focusNode: _ipv4Focus,
-                      decoration: const InputDecoration(
-                        labelText: '静态虚拟 IPv4',
-                        hintText: '10.144.144.1',
-                      ),
-                      onChanged: (v) => controller.updateCommunityConfig(
-                        c.copyWith(ipv4: v),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                ],
-                Expanded(
-                  child: TextField(
-                    controller: _hostnameCtrl,
-                    focusNode: _hostnameFocus,
-                    decoration: const InputDecoration(
-                      labelText: '本机主机名 (可选)',
-                      hintText: '留空使用系统主机名',
-                    ),
-                    onChanged: (v) => controller.updateCommunityConfig(
-                      c.copyWith(hostname: v),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: () => _openRoute(
-                AdvancedSettingsPage(controller: controller, initialTab: 0),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  children: <Widget>[
-                    Icon(
-                      Icons.tune_rounded,
-                      size: 16,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                    const SizedBox(width: 6),
+            AnimatedSize(
+              duration: AppMotion.fast,
+              curve: AppMotion.emphasizedDecelerate,
+              alignment: Alignment.topCenter,
+              child: Row(
+                children: <Widget>[
+                  if (!c.dhcp) ...<Widget>[
                     Expanded(
-                      child: Text(
-                        advCount > 0
-                            ? '社区版高级设置（已启用 $advCount 项）'
-                            : '社区版高级设置（子网代理 / KCP / QUIC / FEC / ACL 等）',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: Theme.of(context).colorScheme.primary,
+                      child: TextField(
+                        controller: _ipv4Ctrl,
+                        focusNode: _ipv4Focus,
+                        decoration: const InputDecoration(
+                          labelText: '静态虚拟 IPv4',
+                          hintText: '10.144.144.1',
+                        ),
+                        onChanged: (v) => controller.updateCommunityConfig(
+                          c.copyWith(ipv4: v),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 4),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      size: 18,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
+                    const SizedBox(width: 10),
                   ],
+                  Expanded(
+                    child: TextField(
+                      controller: _hostnameCtrl,
+                      focusNode: _hostnameFocus,
+                      decoration: const InputDecoration(
+                        labelText: '本机主机名 (可选)',
+                        hintText: '留空使用系统主机名',
+                      ),
+                      onChanged: (v) => controller.updateCommunityConfig(
+                        c.copyWith(hostname: v),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            TactilePressScale(
+              pressedScale: 0.98,
+              child: Material(
+                color: scheme.secondaryContainer.withValues(alpha: 0.55),
+                borderRadius: BorderRadius.circular(16),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => _openRoute(
+                    AdvancedSettingsPage(controller: controller, initialTab: 0),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        Icon(
+                          Icons.tune_rounded,
+                          size: 16,
+                          color: scheme.onSecondaryContainer,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            advCount > 0
+                                ? '社区版高级设置（已启用 $advCount 项）'
+                                : '社区版高级设置（子网代理 / KCP / QUIC / FEC / ACL 等）',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: scheme.onSecondaryContainer,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 18,
+                          color: scheme.onSecondaryContainer,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -857,373 +1053,977 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildProQuickCard(BuildContext context, AppController controller) {
+    final scheme = Theme.of(context).colorScheme;
     final p = controller.proConfig;
     final session = controller.proSession;
     final prompt = controller.pendingAuthPrompt;
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Row(
               children: <Widget>[
-                const Text(
-                  'EasyTier Pro 单网络接入',
-                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: scheme.secondaryContainer,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    Icons.cloud_done_outlined,
+                    size: 16,
+                    color: scheme.onSecondaryContainer,
+                  ),
                 ),
-                const Spacer(),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    'EasyTier Pro 单网络接入',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                ),
                 TextButton(
                   onPressed: () => controller.openProWebConsole(),
                   style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
                     minimumSize: Size.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                  child: const Text('Web 控制台 ↗', style: TextStyle(fontSize: 11.5)),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text('Web 控制台', style: TextStyle(fontSize: 11.5)),
+                      SizedBox(width: 3),
+                      Icon(Icons.open_in_new_rounded, size: 13),
+                    ],
+                  ),
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             if (controller.proNoticeMessage != null) ...<Widget>[
               Container(
-                padding: const EdgeInsets.all(8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
+                ),
                 margin: const EdgeInsets.only(bottom: 10),
                 decoration: BoxDecoration(
-                  color: AppColors.warning.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
+                  color: scheme.tertiaryContainer,
+                  borderRadius: BorderRadius.circular(16),
                 ),
                 child: Text(
                   controller.proNoticeMessage!,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11.5,
-                    color: AppColors.warning,
+                    color: scheme.onTertiaryContainer,
                   ),
                 ),
               ),
             ],
-            if (p.authMethod == ProAuthMethod.deviceToken) ...<Widget>[
-              TextField(
-                controller: _manualServerCtrl,
-                focusNode: _manualServerFocus,
-                decoration: const InputDecoration(
-                  labelText: 'Config Server URL',
-                  hintText: ProConfig.defaultConfigServerUrl,
-                ),
-                onChanged: (v) => controller.updateProConfig(
-                  p.copyWith(manualConfigServer: v),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _manualTokenCtrl,
-                focusNode: _manualTokenFocus,
-                obscureText: _hideProToken,
-                decoration: InputDecoration(
-                  labelText: '设备注册令牌 (Bootstrap Token)',
-                  suffixIcon: IconButton(
-                    onPressed: () =>
-                        setState(() => _hideProToken = !_hideProToken),
-                    icon: Icon(
-                      _hideProToken
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                      size: 18,
+            AnimatedSize(
+              duration: AppMotion.medium,
+              curve: AppMotion.emphasizedDecelerate,
+              alignment: Alignment.topCenter,
+              clipBehavior: Clip.hardEdge,
+              child: AnimatedSwitcher(
+                duration: AppMotion.fast,
+                switchInCurve: AppMotion.emphasizedDecelerate,
+                switchOutCurve: AppMotion.emphasizedAccelerate,
+                transitionBuilder: (child, animation) {
+                  return FadeTransition(
+                    opacity: animation,
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                        begin: const Offset(0, 0.04),
+                        end: Offset.zero,
+                      ).animate(animation),
+                      child: child,
                     ),
+                  );
+                },
+                child: Column(
+                  key: ValueKey<String>(
+                    p.authMethod == ProAuthMethod.deviceToken
+                        ? 'token'
+                        : session != null
+                        ? 'logged_in'
+                        : (controller.isAuthenticatingPro && prompt != null)
+                        ? 'prompt'
+                        : 'logged_out',
                   ),
-                ),
-                onChanged: (v) => controller.updateProConfig(
-                  p.copyWith(manualBootstrapToken: v),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: () => controller.updateProConfig(
-                    p.copyWith(authMethod: ProAuthMethod.consoleAccount),
-                  ),
-                  child: const Text('切换为控制台账号登录', style: TextStyle(fontSize: 12)),
-                ),
-              ),
-            ] else if (session == null) ...<Widget>[
-              if (controller.isAuthenticatingPro && prompt != null) ...<Widget>[
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppColors.proAccent.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: AppColors.proAccent.withValues(alpha: 0.25),
-                    ),
-                  ),
-                  child: Column(
-                    children: <Widget>[
-                      const Text(
-                        '请在浏览器中确认设备授权码',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    if (p.authMethod == ProAuthMethod.deviceToken) ...<Widget>[
+                      TextField(
+                        controller: _manualServerCtrl,
+                        focusNode: _manualServerFocus,
+                        decoration: const InputDecoration(
+                          labelText: 'Config Server URL',
+                          hintText: ProConfig.defaultConfigServerUrl,
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      SelectableText(
-                        prompt.userCode,
-                        style: const TextStyle(
-                          fontFamily: 'Consolas',
-                          fontSize: 22,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 3,
-                          color: AppColors.proAccent,
+                        onChanged: (v) => controller.updateProConfig(
+                          p.copyWith(manualConfigServer: v),
                         ),
                       ),
                       const SizedBox(height: 10),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: <Widget>[
-                          OutlinedButton.icon(
-                            onPressed: () async {
+                      TextField(
+                        controller: _manualTokenCtrl,
+                        focusNode: _manualTokenFocus,
+                        obscureText: _hideProToken,
+                        decoration: InputDecoration(
+                          labelText: '设备注册令牌 (Bootstrap Token)',
+                          suffixIcon: IconButton(
+                            onPressed: () =>
+                                setState(() => _hideProToken = !_hideProToken),
+                            icon: Icon(
+                              _hideProToken
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                              size: 18,
+                            ),
+                          ),
+                        ),
+                        onChanged: (v) => controller.updateProConfig(
+                          p.copyWith(manualBootstrapToken: v),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: () => controller.updateProConfig(
+                            p.copyWith(authMethod: ProAuthMethod.consoleAccount),
+                          ),
+                          child: const Text(
+                            '切换为控制台账号登录',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ),
+                    ] else if (session == null) ...<Widget>[
+                      if (controller.isAuthenticatingPro &&
+                          prompt != null) ...<Widget>[
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: scheme.primaryContainer.withValues(
+                              alpha: 0.55,
+                            ),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Column(
+                            children: <Widget>[
+                              Text(
+                                '请在浏览器中确认设备授权码',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: scheme.onPrimaryContainer,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              SelectableText(
+                                prompt.userCode,
+                                style: TextStyle(
+                                  fontFamily: 'Consolas',
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 3,
+                                  color: scheme.primary,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: <Widget>[
+                                  OutlinedButton.icon(
+                                    onPressed: () async {
+                                      await Clipboard.setData(
+                                        ClipboardData(text: prompt.userCode),
+                                      );
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
+                                          const SnackBar(
+                                            content: Text('已复制授权码'),
+                                          ),
+                                        );
+                                      }
+                                    },
+                                    icon: const Icon(
+                                      Icons.copy_rounded,
+                                      size: 15,
+                                    ),
+                                    label: const Text(
+                                      '复制授权码',
+                                      style: TextStyle(fontSize: 12),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  FilledButton.icon(
+                                    onPressed: () =>
+                                        controller.openVerificationUrl(),
+                                    icon: const Icon(
+                                      Icons.open_in_new_rounded,
+                                      size: 15,
+                                    ),
+                                    label: const Text(
+                                      '打开验证页',
+                                      style: TextStyle(fontSize: 12),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              TextButton(
+                                onPressed: () =>
+                                    controller.cancelProDeviceAuth(),
+                                child: const Text(
+                                  '取消登录',
+                                  style: TextStyle(fontSize: 12),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ] else ...<Widget>[
+                        Text(
+                          '登录 EasyTier Pro 控制台后，可选择工作区与单个网络快速接入，并与社区版随时互斥切换。',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: scheme.onSurfaceVariant,
+                            height: 1.45,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        FilledButton.icon(
+                          onPressed: controller.isAuthenticatingPro
+                              ? null
+                              : () =>
+                                    unawaited(controller.startProDeviceAuth()),
+                          icon: controller.isAuthenticatingPro
+                              ? SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: scheme.onPrimary,
+                                  ),
+                                )
+                              : const Icon(Icons.login_rounded, size: 18),
+                          label: Text(
+                            controller.isAuthenticatingPro
+                                ? '正在获取授权码...'
+                                : '控制台设备码登录',
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: () => controller.updateProConfig(
+                              p.copyWith(authMethod: ProAuthMethod.deviceToken),
+                            ),
+                            child: const Text(
+                              '改用设备令牌直连',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ] else ...<Widget>[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: scheme.primaryContainer.withValues(
+                            alpha: 0.55,
+                          ),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          children: <Widget>[
+                            Icon(
+                              Icons.verified_user_rounded,
+                              size: 17,
+                              color: scheme.onPrimaryContainer,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                session.user.displayLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: scheme.onPrimaryContainer,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: '刷新网络列表',
+                              onPressed: controller.isLoadingProNetworks
+                                  ? null
+                                  : () => controller.refreshProNetworks(),
+                              icon: const Icon(Icons.refresh_rounded, size: 17),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            IconButton(
+                              tooltip: '退出账号',
+                              onPressed: () => controller.logoutPro(),
+                              icon: const Icon(Icons.logout_rounded, size: 17),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      if (session.user.workspaces.length > 1) ...<Widget>[
+                        DropdownButtonFormField<String>(
+                          isExpanded: true,
+                          initialValue: session.user.workspaces.any(
+                                (w) => w.id == p.selectedWorkspaceId,
+                              )
+                              ? p.selectedWorkspaceId
+                              : session.user.workspaces.first.id,
+                          decoration: const InputDecoration(
+                            labelText: 'Pro 工作区',
+                          ),
+                          items: session.user.workspaces
+                              .map(
+                                (w) => DropdownMenuItem<String>(
+                                  value: w.id,
+                                  child: Text(
+                                    w.name,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              )
+                              .toList(growable: false),
+                          onChanged: (v) {
+                            if (v != null) {
+                              controller.selectProWorkspace(v);
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                      if (controller.isLoadingProNetworks)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 12),
+                          child: Center(
+                            child: SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          ),
+                        )
+                      else if (controller.proNetworks.isEmpty)
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: scheme.surfaceContainerHigh,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Row(
+                            children: <Widget>[
+                              const Expanded(
+                                child: Text(
+                                  '当前工作区暂无可用网络，请在 Web 控制台创建。',
+                                  style: TextStyle(fontSize: 12),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () =>
+                                    controller.refreshProNetworks(),
+                                child: const Text('刷新'),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        DropdownButtonFormField<String>(
+                          isExpanded: true,
+                          initialValue: controller.proNetworks.any(
+                                (n) => n.id == p.selectedNetworkId,
+                              )
+                              ? p.selectedNetworkId
+                              : controller.proNetworks.first.id,
+                          decoration: const InputDecoration(
+                            labelText: '选择接入网络（单网络）',
+                          ),
+                          items: controller.proNetworks
+                              .map(
+                                (n) => DropdownMenuItem<String>(
+                                  value: n.id,
+                                  child: Text(
+                                    n.ipv4Cidr.isEmpty
+                                        ? n.name
+                                        : '${n.name} (${n.ipv4Cidr})',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              )
+                              .toList(growable: false),
+                          onChanged: (v) {
+                            if (v == null) return;
+                            final net = controller.proNetworks.firstWhere(
+                              (n) => n.id == v,
+                            );
+                            controller.selectProNetwork(net);
+                          },
+                        ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TactilePressScale(
+              pressedScale: 0.98,
+              child: Material(
+                color: scheme.secondaryContainer.withValues(alpha: 0.55),
+                borderRadius: BorderRadius.circular(16),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => _openRoute(
+                    AdvancedSettingsPage(controller: controller, initialTab: 1),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        Icon(
+                          Icons.tune_rounded,
+                          size: 16,
+                          color: scheme.onSecondaryContainer,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Pro 高级设置（Console 地址 / Machine ID / 令牌模式）',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: scheme.onSecondaryContainer,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 18,
+                          color: scheme.onSecondaryContainer,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTerracottaQuickCard(
+    BuildContext context,
+    AppController controller,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    final t = controller.terracottaConfig;
+    final state = controller.terracottaState;
+    final isHost = t.role == TerracottaRole.host;
+    final isConnected =
+        controller.snapshot.phase == ConnectionPhase.connected &&
+        controller.snapshot.activeEdition == ClientEdition.terracotta;
+    final parsedRoom = TerracottaRoom.tryParse(t.roomCode);
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: scheme.secondaryContainer,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    Icons.sports_esports_outlined,
+                    size: 16,
+                    color: scheme.onSecondaryContainer,
+                  ),
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    '陶瓦联机（Minecraft）',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                ),
+                Text(
+                  'Scaffolding 协议',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            SegmentedButton<TerracottaRole>(
+              showSelectedIcon: false,
+              segments: const <ButtonSegment<TerracottaRole>>[
+                ButtonSegment<TerracottaRole>(
+                  value: TerracottaRole.host,
+                  label: Text(
+                    '创建房间（房主）',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11.5),
+                  ),
+                ),
+                ButtonSegment<TerracottaRole>(
+                  value: TerracottaRole.guest,
+                  label: Text(
+                    '加入房间（房客）',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11.5),
+                  ),
+                ),
+              ],
+              selected: <TerracottaRole>{t.role},
+              onSelectionChanged: controller.snapshot.phase.isBusy
+                  ? null
+                  : (selection) {
+                      controller.updateTerracottaConfig(
+                        t.copyWith(role: selection.first),
+                      );
+                    },
+            ),
+            SmoothExpand(
+              show: isConnected,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: scheme.primaryContainer.withValues(alpha: 0.55),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      if (state.activeRole == TerracottaRole.host) ...<Widget>[
+                        Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: Text(
+                                '房间邀请码（发送给好友加入）',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: scheme.onPrimaryContainer,
+                                ),
+                              ),
+                            ),
+                            if (state.remoteMcPort != null)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: scheme.primary.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  'MC :${state.remoteMcPort}',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: scheme.primary,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: SelectableText(
+                                state.activeRoomCode,
+                                style: TextStyle(
+                                  fontFamily: 'Consolas',
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: scheme.primary,
+                                  letterSpacing: 0.6,
+                                ),
+                              ),
+                            ),
+                            FilledButton.tonalIcon(
+                              onPressed: () async {
+                                await Clipboard.setData(
+                                  ClipboardData(text: state.activeRoomCode),
+                                );
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('已复制房间邀请码')),
+                                  );
+                                }
+                              },
+                              style: FilledButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              icon: const Icon(Icons.copy_rounded, size: 14),
+                              label: const Text(
+                                '复制邀请码',
+                                style: TextStyle(fontSize: 11.5),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ] else ...<Widget>[
+                        Text(
+                          '游戏直连地址（已尝试局域网自动广播）',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: scheme.onPrimaryContainer,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: SelectableText(
+                                state.localJoinAddress.isEmpty
+                                    ? '127.0.0.1'
+                                    : state.localJoinAddress,
+                                style: TextStyle(
+                                  fontFamily: 'Consolas',
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: scheme.primary,
+                                ),
+                              ),
+                            ),
+                            FilledButton.tonalIcon(
+                              onPressed: () async {
+                                final addr = state.localJoinAddress.isEmpty
+                                    ? '127.0.0.1'
+                                    : state.localJoinAddress;
+                                await Clipboard.setData(
+                                  ClipboardData(text: addr),
+                                );
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('已复制直连地址')),
+                                  );
+                                }
+                              },
+                              style: FilledButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              icon: const Icon(Icons.copy_rounded, size: 14),
+                              label: const Text(
+                                '复制直连地址',
+                                style: TextStyle(fontSize: 11.5),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                      if (state.profiles.isNotEmpty) ...<Widget>[
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: state.profiles
+                              .map((profile) {
+                                final roleBadge = switch (profile.kind) {
+                                  'HOST' => '房主',
+                                  'LOCAL' => '本机',
+                                  _ => '房客',
+                                };
+                                return Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 3.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isLight
+                                        ? scheme.surfaceContainerLowest
+                                        : scheme.surface,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    '$roleBadge · ${profile.name}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: scheme.onSurface,
+                                    ),
+                                  ),
+                                );
+                              })
+                              .toList(growable: false),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _tcRoomCodeCtrl,
+              focusNode: _tcRoomCodeFocus,
+              style: const TextStyle(fontFamily: 'Consolas', fontSize: 12.5),
+              decoration: InputDecoration(
+                labelText: isHost ? '房间邀请码（可选，留空自动生成）' : '房间邀请码（必填）',
+                hintText: 'U/XXXX-XXXX-XXXX-XXXX',
+                suffixIcon: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    if (isHost)
+                      IconButton(
+                        tooltip: '生成随机邀请码',
+                        onPressed: () async {
+                          final room =
+                              await controller.generateTerracottaRoomCode();
+                          _tcRoomCodeCtrl.text = room.code;
+                        },
+                        icon: const Icon(Icons.casino_outlined, size: 18),
+                      ),
+                    IconButton(
+                      tooltip: '复制邀请码',
+                      onPressed: t.roomCode.trim().isEmpty
+                          ? null
+                          : () async {
                               await Clipboard.setData(
-                                ClipboardData(text: prompt.userCode),
+                                ClipboardData(text: t.roomCode.trim()),
                               );
                               if (context.mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('已复制授权码')),
+                                  const SnackBar(content: Text('已复制邀请码')),
                                 );
                               }
                             },
-                            icon: const Icon(Icons.copy_rounded, size: 15),
-                            label: const Text('复制授权码', style: TextStyle(fontSize: 12)),
-                          ),
-                          const SizedBox(width: 8),
-                          FilledButton.icon(
-                            onPressed: () => controller.openVerificationUrl(),
-                            icon: const Icon(Icons.open_in_new_rounded, size: 15),
-                            label: const Text('打开验证页', style: TextStyle(fontSize: 12)),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      TextButton(
-                        onPressed: () => controller.cancelProDeviceAuth(),
-                        child: const Text('取消登录', style: TextStyle(fontSize: 12)),
-                      ),
-                    ],
-                  ),
-                ),
-              ] else ...<Widget>[
-                Text(
-                  '登录 EasyTier Pro 控制台后，可选择工作区与单个网络快速接入，并与社区版随时互斥切换。',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: controller.isAuthenticatingPro
-                      ? null
-                      : () => unawaited(controller.startProDeviceAuth()),
-                  icon: controller.isAuthenticatingPro
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(Icons.login_rounded, size: 18),
-                  label: Text(
-                    controller.isAuthenticatingPro
-                        ? '正在获取授权码...'
-                        : '控制台设备码登录',
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: () => controller.updateProConfig(
-                      p.copyWith(authMethod: ProAuthMethod.deviceToken),
-                    ),
-                    child: const Text('改用设备令牌直连', style: TextStyle(fontSize: 12)),
-                  ),
-                ),
-              ],
-            ] else ...<Widget>[
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 7,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.proAccent.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Row(
-                  children: <Widget>[
-                    const Icon(
-                      Icons.verified_user_rounded,
-                      size: 16,
-                      color: AppColors.proAccent,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        session.user.displayLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: '刷新网络列表',
-                      onPressed: controller.isLoadingProNetworks
-                          ? null
-                          : () => controller.refreshProNetworks(),
-                      icon: const Icon(Icons.refresh_rounded, size: 17),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    IconButton(
-                      tooltip: '退出账号',
-                      onPressed: () => controller.logoutPro(),
-                      icon: const Icon(Icons.logout_rounded, size: 17),
-                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.copy_rounded, size: 17),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 10),
-              if (session.user.workspaces.length > 1) ...<Widget>[
-                DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  initialValue: session.user.workspaces.any(
-                    (w) => w.id == p.selectedWorkspaceId,
-                  )
-                      ? p.selectedWorkspaceId
-                      : session.user.workspaces.first.id,
-                  decoration: const InputDecoration(labelText: 'Pro 工作区'),
-                  items: session.user.workspaces
-                      .map(
-                        (w) => DropdownMenuItem<String>(
-                          value: w.id,
-                          child: Text(w.name, overflow: TextOverflow.ellipsis),
-                        ),
-                      )
-                      .toList(growable: false),
-                  onChanged: (v) {
-                    if (v != null) {
-                      controller.selectProWorkspace(v);
-                    }
-                  },
+              onChanged: (v) => controller.updateTerracottaConfig(
+                t.copyWith(roomCode: v),
+              ),
+            ),
+            if (!isHost && t.roomCode.trim().isNotEmpty) ...<Widget>[
+              const SizedBox(height: 4),
+              Text(
+                parsedRoom != null
+                    ? '校验通过：${parsedRoom.networkName}'
+                    : '邀请码校验未通过（应为 U/XXXX-XXXX-XXXX-XXXX）',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: parsedRoom != null
+                      ? AppColors.communityAccent
+                      : scheme.error,
                 ),
-                const SizedBox(height: 10),
-              ],
-              if (controller.isLoadingProNetworks)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12),
-                  child: Center(
-                    child: SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  ),
-                )
-              else if (controller.proNetworks.isEmpty)
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainerHighest
-                        .withValues(alpha: 0.4),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Row(
-                    children: <Widget>[
-                      const Expanded(
-                        child: Text(
-                          '当前工作区暂无可用网络，请在 Web 控制台创建。',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: () => controller.refreshProNetworks(),
-                        child: const Text('刷新'),
-                      ),
-                    ],
-                  ),
-                )
-              else
-                DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  initialValue: controller.proNetworks.any(
-                    (n) => n.id == p.selectedNetworkId,
-                  )
-                      ? p.selectedNetworkId
-                      : controller.proNetworks.first.id,
-                  decoration: const InputDecoration(labelText: '选择接入网络（单网络）'),
-                  items: controller.proNetworks
-                      .map(
-                        (n) => DropdownMenuItem<String>(
-                          value: n.id,
-                          child: Text(
-                            n.ipv4Cidr.isEmpty
-                                ? n.name
-                                : '${n.name} (${n.ipv4Cidr})',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      )
-                      .toList(growable: false),
-                  onChanged: (v) {
-                    if (v == null) return;
-                    final net = controller.proNetworks.firstWhere(
-                      (n) => n.id == v,
-                    );
-                    controller.selectProNetwork(net);
-                  },
-                ),
+              ),
             ],
-            const SizedBox(height: 10),
-            InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: () => _openRoute(
-                AdvancedSettingsPage(controller: controller, initialTab: 1),
-              ),
+            SmoothExpand(
+              show: isHost,
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
+                padding: const EdgeInsets.only(top: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
-                    Icon(
-                      Icons.tune_rounded,
-                      size: 16,
-                      color: Theme.of(context).colorScheme.primary,
+                    Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: TextField(
+                            controller: _tcHostPortCtrl,
+                            focusNode: _tcHostPortFocus,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Minecraft 端口',
+                              hintText: '默认 25565',
+                            ),
+                            onChanged: (v) {
+                              final parsed = int.tryParse(v.trim());
+                              if (parsed != null) {
+                                controller.updateTerracottaConfig(
+                                  t.copyWith(hostPort: parsed),
+                                );
+                              }
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        OutlinedButton.icon(
+                          onPressed: state.isScanningLan
+                              ? null
+                              : () => controller.scanMinecraftLanWorlds(),
+                          icon: state.isScanningLan
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.radar_rounded, size: 16),
+                          label: Text(
+                            state.isScanningLan ? '扫描中' : '扫描局域网',
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        'Pro 高级设置（Console 地址 / Machine ID / 令牌模式）',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: Theme.of(context).colorScheme.primary,
+                    SmoothExpand(
+                      show: state.discoveredLanWorlds.isNotEmpty,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: state.discoveredLanWorlds
+                              .map(
+                                (world) => ActionChip(
+                                  label: Text(
+                                    ':${world.port} ${world.motd}',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                  materialTapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  onPressed: () {
+                                    _tcHostPortCtrl.text = world.port
+                                        .toString();
+                                    controller.updateTerracottaConfig(
+                                      t.copyWith(hostPort: world.port),
+                                    );
+                                  },
+                                ),
+                              )
+                              .toList(growable: false),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 4),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      size: 18,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
                   ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _tcPlayerNameCtrl,
+              focusNode: _tcPlayerNameFocus,
+              decoration: const InputDecoration(
+                labelText: '玩家昵称（可选）',
+                hintText: '用于房间成员列表展示',
+              ),
+              onChanged: (v) => controller.updateTerracottaConfig(
+                t.copyWith(playerName: v),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TactilePressScale(
+              pressedScale: 0.98,
+              child: Material(
+                color: scheme.secondaryContainer.withValues(alpha: 0.55),
+                borderRadius: BorderRadius.circular(16),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => _openRoute(
+                    AdvancedSettingsPage(controller: controller, initialTab: 2),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        Icon(
+                          Icons.tune_rounded,
+                          size: 16,
+                          color: scheme.onSecondaryContainer,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '陶瓦联机高级设置（内置节点 / P2P / 广播 / 命令预览）',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: scheme.onSecondaryContainer,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 18,
+                          color: scheme.onSecondaryContainer,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -1238,122 +2038,62 @@ class _HomePageState extends State<HomePage> {
     AppController controller,
     AppSettings settings,
   ) {
+    final scheme = Theme.of(context).colorScheme;
     final binaries = controller.binaries;
     final coreText = binaries?.isReady == true
         ? '${settings.coreBinarySource == CoreBinarySource.custom ? '自定义内核' : '内核'} ${controller.coreVersion ?? '就绪'}'
         : '未安装内核';
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: Theme.of(context).dividerColor)),
-      ),
-      child: Row(
-        children: <Widget>[
-          Icon(
-            binaries?.isReady == true
-                ? Icons.check_circle_outline_rounded
-                : Icons.info_outline_rounded,
-            size: 14,
-            color: binaries?.isReady == true
-                ? AppColors.communityAccent
-                : AppColors.warning,
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              coreText,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainer,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          children: <Widget>[
+            Icon(
+              binaries?.isReady == true
+                  ? Icons.check_circle_outline_rounded
+                  : Icons.info_outline_rounded,
+              size: 14,
+              color: binaries?.isReady == true
+                  ? AppColors.communityAccent
+                  : AppColors.warning,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                coreText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            Text(
+              settings.minimizeToTrayOnClose ? '托盘常驻：开' : '托盘常驻：关',
               style: TextStyle(
                 fontSize: 11.5,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                color: scheme.onSurfaceVariant,
               ),
             ),
-          ),
-          Text(
-            settings.minimizeToTrayOnClose ? '托盘常驻：开' : '托盘常驻：关',
-            style: TextStyle(
-              fontSize: 11.5,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-          if (widget.onMinimizeToTray != null) ...<Widget>[
-            const SizedBox(width: 6),
-            IconButton(
-              tooltip: '隐藏到系统托盘',
-              visualDensity: VisualDensity.compact,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-              onPressed: () => widget.onMinimizeToTray?.call(),
-              icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _EditionSegmentButton extends StatelessWidget {
-  const _EditionSegmentButton({
-    required this.label,
-    required this.selected,
-    required this.accent,
-    required this.connectedDot,
-    required this.enabled,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final Color accent;
-  final bool connectedDot;
-  final bool enabled;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: selected ? Theme.of(context).cardColor : Colors.transparent,
-      borderRadius: BorderRadius.circular(9),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(9),
-        onTap: enabled ? onTap : null,
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 9),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(9),
-            border: selected
-                ? Border.all(color: accent.withValues(alpha: 0.45))
-                : null,
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: <Widget>[
-              if (connectedDot) ...<Widget>[
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: accent,
-                  ),
-                ),
-                const SizedBox(width: 6),
-              ],
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: selected
-                      ? accent
-                      : Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
+            if (widget.onMinimizeToTray != null) ...<Widget>[
+              const SizedBox(width: 6),
+              IconButton(
+                tooltip: '隐藏到系统托盘',
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                onPressed: () => widget.onMinimizeToTray?.call(),
+                icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
               ),
             ],
-          ),
+          ],
         ),
       ),
     );

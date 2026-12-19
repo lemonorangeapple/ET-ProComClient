@@ -8,14 +8,18 @@ import '../models/app_mode.dart';
 import '../models/app_settings.dart';
 import '../models/community_config.dart';
 import '../models/pro_models.dart';
+import '../models/terracotta_models.dart';
 import '../services/core_binary_manager.dart';
 import '../services/core_process_runner.dart';
 import '../services/core_status_poller.dart';
 import '../services/pro_console_client.dart';
 import '../services/settings_store.dart';
+import '../services/terracotta_scaffolding_service.dart';
 import '../services/tray_service.dart';
 
 typedef ExternalUrlLauncher = Future<bool> Function(Uri url);
+typedef TerracottaClientConnector =
+    Future<TerracottaScaffoldingClient> Function(String host, int port);
 
 class AppController extends ChangeNotifier {
   AppController({
@@ -25,13 +29,29 @@ class AppController extends ChangeNotifier {
     required this._processRunner,
     required this._statusPoller,
     required this._trayService,
+    TerracottaPortForwarder? portForwarder,
+    MinecraftLanService? lanService,
+    TerracottaNodeListService? terracottaNodeListService,
+    TerracottaClientConnector? terracottaClientConnector,
     ExternalUrlLauncher? urlLauncher,
     this.statusPollInterval = const Duration(seconds: 2),
     this.deviceRegistrationPollInterval = const Duration(seconds: 1),
     this.maxDeviceRegistrationAttempts = 20,
-  }) : _urlLauncher = urlLauncher ?? _defaultLaunchUrl;
+    this.terracottaDiscoveryPollInterval = const Duration(seconds: 2),
+    this.terracottaMaxDiscoveryAttempts = 15,
+    this.terracottaPingRetryInterval = const Duration(seconds: 2),
+    this.terracottaMaxPingAttempts = 20,
+    this.terracottaHeartbeatInterval = const Duration(seconds: 5),
+  }) : _portForwarder = portForwarder ?? TerracottaPortForwarder(),
+       _lanService = lanService ?? const MinecraftLanService(),
+       _terracottaNodeListService =
+           terracottaNodeListService ?? TerracottaNodeListService(),
+       _terracottaClientConnector =
+           terracottaClientConnector ?? _defaultTerracottaClientConnector,
+       _urlLauncher = urlLauncher ?? _defaultLaunchUrl;
 
   static const int maxLogEntries = 1500;
+  static const String _terracottaVendor = 'ET-ProComClient';
 
   final SettingsStore _settingsStore;
   final CoreBinaryManager _binaryManager;
@@ -39,17 +59,30 @@ class AppController extends ChangeNotifier {
   final CoreProcessRunner _processRunner;
   final CoreStatusPoller _statusPoller;
   final TrayService _trayService;
+  final TerracottaPortForwarder _portForwarder;
+  final MinecraftLanService _lanService;
+  final TerracottaNodeListService _terracottaNodeListService;
+  final TerracottaClientConnector _terracottaClientConnector;
   final ExternalUrlLauncher _urlLauncher;
 
   final Duration statusPollInterval;
   final Duration deviceRegistrationPollInterval;
   final int maxDeviceRegistrationAttempts;
+  final Duration terracottaDiscoveryPollInterval;
+  final int terracottaMaxDiscoveryAttempts;
+  final Duration terracottaPingRetryInterval;
+  final int terracottaMaxPingAttempts;
+  final Duration terracottaHeartbeatInterval;
 
   final ListQueue<LogEntry> _logs = ListQueue<LogEntry>();
 
   AppSettings _settings = const AppSettings();
   CommunityConfig _communityConfig = const CommunityConfig();
   ProConfig _proConfig = const ProConfig();
+  TerracottaConfig _terracottaConfig = const TerracottaConfig();
+  TerracottaRuntimeState _terracottaState = const TerracottaRuntimeState.idle();
+  List<String> _terracottaDynamicNodes = const <String>[];
+  bool _isRefreshingTerracottaNodes = false;
   ConnectionSnapshot _snapshot = ConnectionSnapshot.disconnected(
     ClientEdition.community,
   );
@@ -72,14 +105,24 @@ class AppController extends ChangeNotifier {
   int _authGeneration = 0;
   Timer? _pollTimer;
   Timer? _authPollTimer;
+  Timer? _terracottaHeartbeatTimer;
   Completer<void>? _authPollCompleter;
   bool _pollInFlight = false;
   int? _activeRpcPort;
   String? _activeInstanceName;
+  TerracottaScaffoldingServer? _scaffoldingServer;
+  TerracottaScaffoldingClient? _scaffoldingClient;
+  TerracottaLanBroadcaster? _lanBroadcaster;
 
   AppSettings get settings => _settings;
   CommunityConfig get communityConfig => _communityConfig;
   ProConfig get proConfig => _proConfig;
+  TerracottaConfig get terracottaConfig => _terracottaConfig;
+  TerracottaRuntimeState get terracottaState => _terracottaState;
+  List<String> get terracottaDynamicNodes => _terracottaDynamicNodes;
+  List<String> get terracottaPublicNodes =>
+      TerracottaConfig.mergePublicNodes(_terracottaDynamicNodes);
+  bool get isRefreshingTerracottaNodes => _isRefreshingTerracottaNodes;
   ConnectionSnapshot get snapshot => _snapshot;
   ProSession? get proSession => _proSession;
   ProDeviceAuthPrompt? get pendingAuthPrompt => _pendingAuthPrompt;
@@ -108,10 +151,18 @@ class AppController extends ChangeNotifier {
     return launchUrl(url, mode: LaunchMode.externalApplication);
   }
 
+  static Future<TerracottaScaffoldingClient> _defaultTerracottaClientConnector(
+    String host,
+    int port,
+  ) {
+    return TerracottaScaffoldingClient.connect(host, port);
+  }
+
   Future<void> initialize() async {
     _settings = await _settingsStore.loadSettings();
     _communityConfig = await _settingsStore.loadCommunityConfig();
     _proConfig = await _settingsStore.loadProConfig();
+    _terracottaConfig = await _settingsStore.loadTerracottaConfig();
     _machineId = await _settingsStore.loadOrCreateMachineId();
 
     _proConsoleClient.onTokenRefreshed = (updatedToken) async {
@@ -251,6 +302,77 @@ class AppController extends ChangeNotifier {
     await _settingsStore.saveProConfig(_proConfig);
     _addLog('pro', LogLevel.info, '已重新生成本机 Machine ID');
     _notify();
+  }
+
+  Future<void> updateTerracottaConfig(TerracottaConfig updated) async {
+    _terracottaConfig = updated;
+    await _settingsStore.saveTerracottaConfig(updated);
+    _notify();
+  }
+
+  Future<TerracottaRoom> generateTerracottaRoomCode() async {
+    final room = TerracottaRoom.create();
+    _terracottaConfig = _terracottaConfig.copyWith(roomCode: room.code);
+    await _settingsStore.saveTerracottaConfig(_terracottaConfig);
+    _addLog('terracotta', LogLevel.info, '已生成陶瓦房间邀请码：${room.code}');
+    _notify();
+    return room;
+  }
+
+  Future<List<String>> refreshTerracottaPublicNodes({
+    bool forceRefresh = true,
+  }) async {
+    if (_isRefreshingTerracottaNodes) {
+      return terracottaPublicNodes;
+    }
+    _isRefreshingTerracottaNodes = true;
+    _notify();
+    try {
+      final fetched = await _terracottaNodeListService.fetchHmclNodes(
+        forceRefresh: forceRefresh,
+      );
+      _terracottaDynamicNodes = fetched;
+      _addLog(
+        'terracotta',
+        LogLevel.info,
+        '已同步 HMCL 公共节点（动态 ${fetched.length} 条，合并后共 ${terracottaPublicNodes.length} 条）',
+      );
+      return terracottaPublicNodes;
+    } finally {
+      _isRefreshingTerracottaNodes = false;
+      _notify();
+    }
+  }
+
+  Future<List<DiscoveredLanWorld>> scanMinecraftLanWorlds({
+    Duration timeout = const Duration(seconds: 3),
+  }) async {
+    if (_terracottaState.isScanningLan) {
+      return _terracottaState.discoveredLanWorlds;
+    }
+    _terracottaState = _terracottaState.copyWith(isScanningLan: true);
+    _notify();
+    try {
+      final worlds = await _lanService.scanLanWorlds(timeout: timeout);
+      _terracottaState = _terracottaState.copyWith(
+        isScanningLan: false,
+        discoveredLanWorlds: worlds,
+      );
+      _addLog(
+        'terracotta',
+        LogLevel.info,
+        worlds.isEmpty
+            ? '局域网扫描完成，暂未发现 Minecraft 对局域网开放存档'
+            : '发现 ${worlds.length} 个局域网存档：${worlds.map((w) => w.port).join(', ')}',
+      );
+      _notify();
+      return worlds;
+    } catch (error) {
+      _terracottaState = _terracottaState.copyWith(isScanningLan: false);
+      _addLog('terracotta', LogLevel.warn, '扫描局域网存档失败：$error');
+      _notify();
+      return const <DiscoveredLanWorld>[];
+    }
   }
 
   Future<bool> relaunchAsAdmin() async {
@@ -409,6 +531,9 @@ class AppController extends ChangeNotifier {
     if (edition == ClientEdition.community) {
       return _communityConfig.validate() == null;
     }
+    if (edition == ClientEdition.terracotta) {
+      return _terracottaConfig.validate() == null;
+    }
     if (_proConfig.authMethod == ProAuthMethod.deviceToken) {
       return _proConfig.manualBootstrapToken.trim().isNotEmpty;
     }
@@ -491,10 +616,13 @@ class AppController extends ChangeNotifier {
         _checkGeneration(generation);
       }
 
-      if (edition == ClientEdition.community) {
-        await _connectCommunity(generation, resolved);
-      } else {
-        await _connectPro(generation, resolved);
+      switch (edition) {
+        case ClientEdition.community:
+          await _connectCommunity(generation, resolved);
+        case ClientEdition.pro:
+          await _connectPro(generation, resolved);
+        case ClientEdition.terracotta:
+          await _connectTerracotta(generation, resolved);
       }
     } catch (error) {
       if (generation != _operationGeneration) {
@@ -779,6 +907,385 @@ class AppController extends ChangeNotifier {
       rpcPortalPort: _proConfig.rpcPortalPort,
       instanceName: targetRuntimeName,
       generation: generation,
+    );
+  }
+
+  Future<void> _connectTerracotta(
+    int generation,
+    ResolvedCoreBinaries resolved,
+  ) async {
+    final validationError = _terracottaConfig.validate();
+    if (validationError != null) {
+      throw StateError(validationError);
+    }
+    if (_terracottaConfig.role == TerracottaRole.host) {
+      await _connectTerracottaHost(generation, resolved);
+    } else {
+      await _connectTerracottaGuest(generation, resolved);
+    }
+  }
+
+  Future<void> _connectTerracottaHost(
+    int generation,
+    ResolvedCoreBinaries resolved,
+  ) async {
+    final existingCode = _terracottaConfig.roomCode.trim();
+    final room = existingCode.isEmpty
+        ? TerracottaRoom.create()
+        : TerracottaRoom.tryParse(existingCode);
+    if (room == null) {
+      throw StateError('无效的陶瓦房间邀请码');
+    }
+    if (existingCode != room.code) {
+      _terracottaConfig = _terracottaConfig.copyWith(roomCode: room.code);
+      await _settingsStore.saveTerracottaConfig(_terracottaConfig);
+    }
+
+    _setSnapshot(
+      ConnectionSnapshot(
+        activeEdition: ClientEdition.terracotta,
+        phase: ConnectionPhase.connecting,
+        statusMessage: '正在创建陶瓦房间...',
+        activeNetworkLabel: room.code,
+        coreVersion: _coreVersion,
+      ),
+    );
+
+    final playerName = _terracottaConfig.playerName.trim().isEmpty
+        ? 'ET-ProComClient Host'
+        : _terracottaConfig.playerName.trim();
+    final hostProfile = TerracottaPlayerProfile(
+      machineId: _machineId,
+      name: playerName,
+      vendor: _terracottaVendor,
+      kind: 'HOST',
+    );
+
+    final server = TerracottaScaffoldingServer(
+      mcPort: _terracottaConfig.hostPort,
+      hostProfile: hostProfile,
+      onProfilesChanged: (profiles) {
+        if (generation != _operationGeneration || _disposed) return;
+        _terracottaState = _terracottaState.copyWith(profiles: profiles);
+        _notify();
+      },
+      onLog: (message) => _addLog('terracotta', LogLevel.info, message),
+    );
+    _scaffoldingServer = server;
+    final scaffoldingPort = await server.start(bindPort: 0);
+    _checkGeneration(generation);
+
+    _terracottaDynamicNodes = await _terracottaNodeListService.fetchHmclNodes();
+    _checkGeneration(generation);
+
+    final args = _terracottaConfig.buildHostCoreArguments(
+      room: room,
+      scaffoldingPort: scaffoldingPort,
+      extraPublicNodes: _terracottaDynamicNodes,
+    );
+    _addLog(
+      'terracotta',
+      LogLevel.info,
+      '启动房主参数：${redactSecretText('${resolved.corePath} ${args.join(' ')}')}',
+    );
+
+    await _processRunner.start(
+      executable: resolved.corePath,
+      arguments: args,
+      onLogLine: (line, {required isError}) {
+        _addLog('core', isError ? LogLevel.warn : LogLevel.info, line);
+      },
+      onUnexpectedExit: (code) {
+        _handleUnexpectedCoreExit(generation, ClientEdition.terracotta, code);
+      },
+    );
+    _checkGeneration(generation);
+
+    _terracottaState = _terracottaState.copyWith(
+      activeRoomCode: room.code,
+      activeRole: TerracottaRole.host,
+      scaffoldingPort: scaffoldingPort,
+      remoteMcPort: _terracottaConfig.hostPort,
+      localJoinAddress: '',
+      profiles: server.currentProfiles,
+    );
+
+    _setSnapshot(
+      ConnectionSnapshot(
+        activeEdition: ClientEdition.terracotta,
+        phase: ConnectionPhase.connected,
+        statusMessage: '房间已就绪',
+        virtualIpv4: TerracottaConfig.hostVirtualIpv4,
+        activeNetworkLabel: room.code,
+        connectedSince: DateTime.now(),
+        coreVersion: _coreVersion,
+      ),
+    );
+
+    _startStatusPolling(
+      cliPath: resolved.cliPath,
+      rpcPortalPort: _terracottaConfig.rpcPortalPort,
+      instanceName: null,
+      generation: generation,
+    );
+  }
+
+  Future<void> _connectTerracottaGuest(
+    int generation,
+    ResolvedCoreBinaries resolved,
+  ) async {
+    final room = TerracottaRoom.tryParse(_terracottaConfig.roomCode);
+    if (room == null) {
+      throw StateError('请输入有效的陶瓦房间邀请码（格式：U/XXXX-XXXX-XXXX-XXXX）');
+    }
+
+    _setSnapshot(
+      ConnectionSnapshot(
+        activeEdition: ClientEdition.terracotta,
+        phase: ConnectionPhase.connecting,
+        statusMessage: '正在加入陶瓦联机网络...',
+        activeNetworkLabel: room.code,
+        coreVersion: _coreVersion,
+      ),
+    );
+
+    _terracottaDynamicNodes = await _terracottaNodeListService.fetchHmclNodes();
+    _checkGeneration(generation);
+
+    final args = _terracottaConfig.buildGuestCoreArguments(
+      room: room,
+      extraPublicNodes: _terracottaDynamicNodes,
+    );
+    _addLog(
+      'terracotta',
+      LogLevel.info,
+      '启动房客参数：${redactSecretText('${resolved.corePath} ${args.join(' ')}')}',
+    );
+
+    await _processRunner.start(
+      executable: resolved.corePath,
+      arguments: args,
+      onLogLine: (line, {required isError}) {
+        _addLog('core', isError ? LogLevel.warn : LogLevel.info, line);
+      },
+      onUnexpectedExit: (code) {
+        _handleUnexpectedCoreExit(generation, ClientEdition.terracotta, code);
+      },
+    );
+    _checkGeneration(generation);
+
+    // 1. Discover host peer advertising scaffolding-mc-server-<port>
+    PeerInfo? hostPeer;
+    int? hostScaffoldingPort;
+    for (var attempt = 0; attempt < terracottaMaxDiscoveryAttempts; attempt++) {
+      _checkGeneration(generation);
+      try {
+        final poll = await _statusPoller.poll(
+          cliPath: resolved.cliPath,
+          rpcPortalPort: _terracottaConfig.rpcPortalPort,
+        );
+        for (final peer in poll.peers) {
+          if (peer.isLocal) continue;
+          final parsedPort = TerracottaRoom.parseScaffoldingPortFromHostname(
+            peer.hostname,
+          );
+          if (parsedPort != null && peer.ipv4.trim().isNotEmpty) {
+            hostPeer = peer;
+            hostScaffoldingPort = parsedPort;
+            break;
+          }
+        }
+        if (hostPeer != null && hostScaffoldingPort != null) {
+          break;
+        }
+      } catch (_) {
+        // Core RPC may still be warming up.
+      }
+      if (attempt + 1 < terracottaMaxDiscoveryAttempts) {
+        await Future<void>.delayed(terracottaDiscoveryPollInterval);
+      }
+    }
+
+    if (hostPeer == null || hostScaffoldingPort == null) {
+      throw StateError('未在网络中发现陶瓦房主（请确认房主已开房且网络可访问陶瓦公共节点）');
+    }
+    _addLog(
+      'terracotta',
+      LogLevel.info,
+      '发现房主节点 ${hostPeer.ipv4}:$hostScaffoldingPort',
+    );
+
+    _setSnapshot(
+      _snapshot.copyWith(statusMessage: '正在建立 Scaffolding 通道...'),
+    );
+
+    // 2. Port-forward Scaffolding TCP port
+    final localScaffoldingPort = await _portForwarder.allocateLocalPort();
+    await _portForwarder.addForward(
+      cliPath: resolved.cliPath,
+      rpcPortalPort: _terracottaConfig.rpcPortalPort,
+      protocol: 'tcp',
+      localPort: localScaffoldingPort,
+      remoteHost: hostPeer.ipv4,
+      remotePort: hostScaffoldingPort,
+    );
+    _checkGeneration(generation);
+
+    // 3. Connect and verify c:ping fingerprint
+    TerracottaScaffoldingClient? client;
+    for (var attempt = 0; attempt < terracottaMaxPingAttempts; attempt++) {
+      _checkGeneration(generation);
+      try {
+        final candidate = await _terracottaClientConnector(
+          '127.0.0.1',
+          localScaffoldingPort,
+        );
+        final ok = await candidate.ping();
+        if (ok) {
+          client = candidate;
+          break;
+        }
+        await candidate.close();
+      } catch (_) {
+        // Wait for forwarded tunnel readiness.
+      }
+      if (attempt + 1 < terracottaMaxPingAttempts) {
+        await Future<void>.delayed(terracottaPingRetryInterval);
+      }
+    }
+    if (client == null) {
+      throw StateError('无法连接到房主 Scaffolding 服务，请检查网络连通性');
+    }
+    _scaffoldingClient = client;
+
+    // 4. Negotiate optional protocols & query remote Minecraft port
+    try {
+      await client.fetchProtocols();
+    } catch (_) {
+      // Basic protocol fallback is allowed by Terracotta spec.
+    }
+    final remoteMcPort = await client.fetchServerPort();
+    _checkGeneration(generation);
+
+    // 5. Forward Minecraft TCP + UDP ports
+    final localMcPort = await _portForwarder.allocateLocalPort(
+      preferredPort: remoteMcPort,
+    );
+    await _portForwarder.addForward(
+      cliPath: resolved.cliPath,
+      rpcPortalPort: _terracottaConfig.rpcPortalPort,
+      protocol: 'tcp',
+      localPort: localMcPort,
+      remoteHost: hostPeer.ipv4,
+      remotePort: remoteMcPort,
+    );
+    await _portForwarder.addForward(
+      cliPath: resolved.cliPath,
+      rpcPortalPort: _terracottaConfig.rpcPortalPort,
+      protocol: 'udp',
+      localPort: localMcPort,
+      remoteHost: hostPeer.ipv4,
+      remotePort: remoteMcPort,
+    );
+    _checkGeneration(generation);
+
+    // 6. Send initial player_ping & fetch profiles list
+    final playerName = _terracottaConfig.playerName.trim().isEmpty
+        ? 'ET-ProComClient Guest'
+        : _terracottaConfig.playerName.trim();
+    final localProfile = TerracottaPlayerProfile(
+      machineId: _machineId,
+      name: playerName,
+      vendor: _terracottaVendor,
+      kind: 'LOCAL',
+    );
+    await client.sendPlayerPing(localProfile);
+    List<TerracottaPlayerProfile> profiles = <TerracottaPlayerProfile>[
+      localProfile,
+    ];
+    try {
+      profiles = await client.fetchPlayerProfiles(localMachineId: _machineId);
+    } catch (_) {}
+    _checkGeneration(generation);
+
+    // 7. Optional LAN broadcast so Minecraft multiplayer list auto-discovers it
+    if (_terracottaConfig.enableLanBroadcast) {
+      final broadcaster = TerracottaLanBroadcaster(
+        localPort: localMcPort,
+        roomCode: room.code,
+      );
+      _lanBroadcaster = broadcaster;
+      await broadcaster.start();
+    }
+
+    final joinAddress = localMcPort == TerracottaConfig.defaultMcPort
+        ? '127.0.0.1'
+        : '127.0.0.1:$localMcPort';
+
+    _terracottaState = _terracottaState.copyWith(
+      activeRoomCode: room.code,
+      activeRole: TerracottaRole.guest,
+      scaffoldingPort: hostScaffoldingPort,
+      remoteMcPort: remoteMcPort,
+      localJoinAddress: joinAddress,
+      profiles: profiles,
+    );
+
+    _startTerracottaHeartbeat(
+      generation: generation,
+      client: client,
+      localProfile: localProfile,
+    );
+
+    _addLog('terracotta', LogLevel.info, '已加入房间 ${room.code}，直连地址：$joinAddress');
+
+    _setSnapshot(
+      ConnectionSnapshot(
+        activeEdition: ClientEdition.terracotta,
+        phase: ConnectionPhase.connected,
+        statusMessage: '已加入房间',
+        activeNetworkLabel: room.code,
+        connectedSince: DateTime.now(),
+        coreVersion: _coreVersion,
+      ),
+    );
+
+    _startStatusPolling(
+      cliPath: resolved.cliPath,
+      rpcPortalPort: _terracottaConfig.rpcPortalPort,
+      instanceName: null,
+      generation: generation,
+    );
+  }
+
+  void _startTerracottaHeartbeat({
+    required int generation,
+    required TerracottaScaffoldingClient client,
+    required TerracottaPlayerProfile localProfile,
+  }) {
+    _terracottaHeartbeatTimer?.cancel();
+    _terracottaHeartbeatTimer = Timer.periodic(
+      terracottaHeartbeatInterval,
+      (_) async {
+        if (generation != _operationGeneration || _disposed || client.isClosed) {
+          _terracottaHeartbeatTimer?.cancel();
+          _terracottaHeartbeatTimer = null;
+          return;
+        }
+        try {
+          await client.sendPlayerPing(localProfile);
+          final profiles = await client.fetchPlayerProfiles(
+            localMachineId: localProfile.machineId,
+          );
+          if (generation != _operationGeneration || _disposed) return;
+          _terracottaState = _terracottaState.copyWith(profiles: profiles);
+          _notify();
+        } catch (error) {
+          if (generation == _operationGeneration && !_disposed) {
+            _addLog('terracotta', LogLevel.warn, 'Scaffolding 心跳失败：$error');
+          }
+        }
+      },
     );
   }
 
@@ -1281,8 +1788,38 @@ class AppController extends ChangeNotifier {
     _statusPoller.resetSpeedTracking();
   }
 
+  Future<void> _stopTerracottaRuntime() async {
+    _terracottaHeartbeatTimer?.cancel();
+    _terracottaHeartbeatTimer = null;
+
+    _lanBroadcaster?.stop();
+    _lanBroadcaster = null;
+
+    final client = _scaffoldingClient;
+    _scaffoldingClient = null;
+    if (client != null) {
+      await client.close();
+    }
+
+    final server = _scaffoldingServer;
+    _scaffoldingServer = null;
+    if (server != null) {
+      await server.stop();
+    }
+
+    _terracottaState = _terracottaState.copyWith(
+      activeRoomCode: '',
+      clearActiveRole: true,
+      clearScaffoldingPort: true,
+      clearRemoteMcPort: true,
+      localJoinAddress: '',
+      profiles: const <TerracottaPlayerProfile>[],
+    );
+  }
+
   Future<void> _stopActiveRuntime() async {
     _stopStatusPolling();
+    await _stopTerracottaRuntime();
     await _processRunner.stop();
   }
 
@@ -1295,6 +1832,7 @@ class AppController extends ChangeNotifier {
       return;
     }
     _stopStatusPolling();
+    unawaited(_stopTerracottaRuntime());
     _addLog(
       edition.id,
       LogLevel.error,
@@ -1389,9 +1927,11 @@ class AppController extends ChangeNotifier {
     _operationGeneration++;
     _cancelAuthPollTimer();
     _stopStatusPolling();
+    unawaited(_stopTerracottaRuntime());
     unawaited(_processRunner.stop());
     _binaryManager.dispose();
     _proConsoleClient.dispose();
+    _terracottaNodeListService.dispose();
     super.dispose();
   }
 }

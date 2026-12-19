@@ -68,6 +68,7 @@ class DesktopTrayService extends TrayService with TrayListener, WindowListener {
   static const String _idleIcon = 'assets/icons/tray_idle.ico';
   static const String _communityIcon = 'assets/icons/tray_community.ico';
   static const String _proIcon = 'assets/icons/tray_pro.ico';
+  static const String _terracottaIcon = 'assets/icons/tray_terracotta.ico';
 
   bool _initialized = false;
   bool _quitting = false;
@@ -214,9 +215,11 @@ class DesktopTrayService extends TrayService with TrayListener, WindowListener {
     if (snapshot.phase == ConnectionPhase.connected ||
         snapshot.phase == ConnectionPhase.connecting ||
         snapshot.phase == ConnectionPhase.preparing) {
-      return snapshot.activeEdition == ClientEdition.pro
-          ? _proIcon
-          : _communityIcon;
+      return switch (snapshot.activeEdition) {
+        ClientEdition.pro => _proIcon,
+        ClientEdition.terracotta => _terracottaIcon,
+        ClientEdition.community => _communityIcon,
+      };
     }
     return _idleIcon;
   }
@@ -240,7 +243,7 @@ class DesktopTrayService extends TrayService with TrayListener, WindowListener {
   Future<void> _rebuildMenu() async {
     final connectedOrActive = _snapshot.phase.isActive;
     final busy = _snapshot.phase.isBusy;
-    final isCommunity = _snapshot.activeEdition == ClientEdition.community;
+    final edition = _snapshot.activeEdition;
     final statusLabel =
         '状态：${_snapshot.activeEdition.label} · ${_snapshot.phase.label}';
 
@@ -263,7 +266,7 @@ class DesktopTrayService extends TrayService with TrayListener, WindowListener {
         MenuItem.checkbox(
           key: 'switch_community',
           label: '切换到社区版',
-          checked: isCommunity,
+          checked: edition == ClientEdition.community,
           disabled: busy,
           onClick: (_) =>
               unawaited(_onSwitchEdition?.call(ClientEdition.community)),
@@ -271,9 +274,17 @@ class DesktopTrayService extends TrayService with TrayListener, WindowListener {
         MenuItem.checkbox(
           key: 'switch_pro',
           label: '切换到 Pro 版',
-          checked: !isCommunity,
+          checked: edition == ClientEdition.pro,
           disabled: busy,
           onClick: (_) => unawaited(_onSwitchEdition?.call(ClientEdition.pro)),
+        ),
+        MenuItem.checkbox(
+          key: 'switch_terracotta',
+          label: '切换到陶瓦联机',
+          checked: edition == ClientEdition.terracotta,
+          disabled: busy,
+          onClick: (_) =>
+              unawaited(_onSwitchEdition?.call(ClientEdition.terracotta)),
         ),
         MenuItem.separator(),
         MenuItem(

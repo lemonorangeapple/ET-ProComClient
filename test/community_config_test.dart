@@ -58,7 +58,7 @@ void main() {
         networkName: 'home-mesh',
         networkSecret: 'super-secret-123',
         peerUris: <String>[
-          'tcp://public.easytier.top:11010',
+          'tcp://peer.example.com:11010',
           'udp://1.2.3.4:11010',
         ],
         dhcp: false,
@@ -90,7 +90,7 @@ void main() {
         args,
         containsAllInOrder(<String>[
           '--peers',
-          'tcp://public.easytier.top:11010',
+          'tcp://peer.example.com:11010',
           '--peers',
           'udp://1.2.3.4:11010',
         ]),
@@ -161,6 +161,11 @@ void main() {
       expect(restored.disableSymHolePunching, original.disableSymHolePunching);
       expect(restored.bindDevice, original.bindDevice);
       expect(restored.consoleLogLevel, original.consoleLogLevel);
+    });
+
+    test('has no built-in default peer URIs', () {
+      expect(const CommunityConfig().peerUris, isEmpty);
+      expect(CommunityConfig.fromJson(const <String, dynamic>{}).peerUris, isEmpty);
     });
   });
 }

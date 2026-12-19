@@ -73,12 +73,15 @@ class EtProComClientApp extends StatelessWidget {
     return AnimatedBuilder(
       animation: controller,
       builder: (context, _) {
+        final edition = controller.settings.activeEdition;
         final appWidget = MaterialApp(
           title: 'ET-ProComClient',
           debugShowCheckedModeBanner: false,
-          theme: AppTheme.light(),
-          darkTheme: AppTheme.dark(),
+          theme: AppTheme.light(edition: edition),
+          darkTheme: AppTheme.dark(edition: edition),
           themeMode: controller.settings.themePreference.themeMode,
+          themeAnimationDuration: const Duration(milliseconds: 280),
+          themeAnimationCurve: Curves.easeOutCubic,
           home: HomePage(
             controller: controller,
             onMinimizeToTray: onMinimizeToTray,

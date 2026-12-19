@@ -4,7 +4,7 @@ class CommunityConfig {
   const CommunityConfig({
     this.networkName = '',
     this.networkSecret = '',
-    this.peerUris = const <String>[defaultPublicPeerUri],
+    this.peerUris = const <String>[],
     this.dhcp = true,
     this.ipv4 = '',
     this.hostname = '',
@@ -57,7 +57,6 @@ class CommunityConfig {
     this.extraArgs = '',
   });
 
-  static const String defaultPublicPeerUri = 'tcp://public.easytier.top:11010';
   static const String defaultInstanceName = 'etpcc-community';
   static const int defaultRpcPortalPort = 15888;
 
@@ -219,8 +218,8 @@ class CommunityConfig {
     for (final raw in peerUris) {
       final uriText = raw.trim();
       if (uriText.isEmpty) continue;
-      if (!_isValidPeerUri(uriText)) {
-        return 'Peer URI 格式无效：$uriText（示例：tcp://public.easytier.top:11010）';
+      if (!isValidPeerUri(uriText)) {
+        return 'Peer URI 格式无效：$uriText（示例：tcp://peer.example.com:11010）';
       }
     }
     if (rpcPortalPort < 1 || rpcPortalPort > 65535) {
@@ -586,10 +585,7 @@ class CommunityConfig {
     return CommunityConfig(
       networkName: json['network_name']?.toString() ?? '',
       networkSecret: json['network_secret']?.toString() ?? '',
-      peerUris: _readStringList(
-        json['peer_uris'],
-        fallback: const <String>[defaultPublicPeerUri],
-      ),
+      peerUris: _readStringList(json['peer_uris']),
       dhcp: json['dhcp'] is bool ? json['dhcp'] as bool : true,
       ipv4: json['ipv4']?.toString() ?? '',
       hostname: json['hostname']?.toString() ?? '',
@@ -703,7 +699,7 @@ class CommunityConfig {
         .toList(growable: false);
   }
 
-  static bool _isValidPeerUri(String value) {
+  static bool isValidPeerUri(String value) {
     final uri = Uri.tryParse(value);
     if (uri == null || !uri.hasScheme || uri.host.trim().isEmpty) {
       return false;

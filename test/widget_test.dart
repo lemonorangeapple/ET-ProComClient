@@ -9,6 +9,7 @@ import 'package:et_procom_client/src/services/core_process_runner.dart';
 import 'package:et_procom_client/src/services/core_status_poller.dart';
 import 'package:et_procom_client/src/services/pro_console_client.dart';
 import 'package:et_procom_client/src/services/settings_store.dart';
+import 'package:et_procom_client/src/services/terracotta_scaffolding_service.dart';
 import 'package:et_procom_client/src/services/tray_service.dart';
 import 'package:et_procom_client/src/state/app_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -54,6 +55,10 @@ void main() {
       ),
       processRunner: CoreProcessRunner(isWindowsOverride: false),
       statusPoller: CoreStatusPoller(),
+      terracottaNodeListService: TerracottaNodeListService(
+        regionOverride: 'CN',
+        httpClient: MockClient((_) async => http.Response('[]', 200)),
+      ),
       trayService: NoopTrayService(),
       urlLauncher: (_) async => true,
     );
@@ -105,6 +110,7 @@ void main() {
       expect(find.text('社区版'), findsOneWidget);
       expect(find.text('Pro 版'), findsOneWidget);
       expect(find.text('单网络基础参数'), findsOneWidget);
+      expect(find.text('填入官方公共节点'), findsNothing);
       expect(find.text('连接'), findsOneWidget);
 
       // Switch to Pro Edition
@@ -117,25 +123,54 @@ void main() {
       // Trigger device-code auth prompt UI
       await tester.tap(find.text('控制台设备码登录'));
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
       expect(find.text('WXYZ-1234'), findsOneWidget);
       expect(find.text('取消登录'), findsOneWidget);
 
       await tester.tap(find.text('取消登录'));
       await tester.pumpAndSettle();
 
-      // Open Advanced Settings -> switch through all 3 tabs
+      // Open Advanced Settings -> switch through all 4 tabs
       await tester.tap(find.byTooltip('高级设置'));
       await tester.pumpAndSettle();
-      expect(find.text('社区版参数'), findsOneWidget);
-      await tester.tap(find.text('社区版参数'));
+      expect(find.text('社区版'), findsOneWidget);
+      await tester.tap(find.text('社区版'));
       await tester.pumpAndSettle();
       expect(find.text('网络与路由'), findsOneWidget);
+      await tester.tap(find.text('陶瓦联机'));
+      await tester.pumpAndSettle();
+      expect(find.text('陶瓦联机参数（Scaffolding 协议）'), findsOneWidget);
+      expect(
+        find.text('内置陶瓦公共节点（与 HMCL / 陶瓦官方统一，已锁定）'),
+        findsOneWidget,
+      );
       await tester.tap(find.text('内核与系统'));
       await tester.pumpAndSettle();
       expect(find.text('Win64 EasyTier 内核来源'), findsOneWidget);
 
       await tester.pageBack();
       await tester.pumpAndSettle();
+
+      // Switch to Terracotta mode on home screen
+      await tester.tap(find.text('陶瓦联机'));
+      await tester.pumpAndSettle();
+      expect(controller.settings.activeEdition, ClientEdition.terracotta);
+      expect(find.text('陶瓦联机（Minecraft）'), findsOneWidget);
+      expect(find.text('创建房间（房主）'), findsOneWidget);
+      expect(find.text('加入房间（房客）'), findsOneWidget);
+      expect(
+        find.text('内置陶瓦公共节点（与 HMCL / 陶瓦官方统一，已锁定）'),
+        findsNothing,
+      );
+      expect(find.text('复用社区版节点'), findsNothing);
+
+      await tester.tap(find.byTooltip('生成随机邀请码'));
+      await tester.pumpAndSettle();
+      expect(controller.terracottaConfig.roomCode, startsWith('U/'));
+
+      await tester.tap(find.text('加入房间（房客）'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('校验通过：scaffolding-mc-'), findsOneWidget);
 
       // Open PeersPage and LogsPage
       await tester.tap(find.byTooltip('节点详情'));

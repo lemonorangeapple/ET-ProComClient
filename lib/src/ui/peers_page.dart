@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/app_mode.dart';
 import '../state/app_controller.dart';
 import '../theme/app_theme.dart';
+import 'motion.dart';
 
 class PeersPage extends StatelessWidget {
   const PeersPage({super.key, required this.controller});
@@ -21,21 +22,30 @@ class PeersPage extends StatelessWidget {
         final remotes = peers.where((p) => !p.isLocal).toList(growable: false);
         final ordered = <PeerInfo>[...local, ...remotes];
 
+        final scheme = Theme.of(context).colorScheme;
         return Scaffold(
           appBar: AppBar(
             title: const Text(
               '节点与连接详情',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700),
             ),
             actions: <Widget>[
-              IconButton(
+              IconButton.filledTonal(
                 tooltip: '立即刷新',
+                style: IconButton.styleFrom(
+                  backgroundColor: scheme.surfaceContainerHigh,
+                  foregroundColor: scheme.onSurfaceVariant,
+                  minimumSize: const Size(36, 36),
+                  fixedSize: const Size(36, 36),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  padding: EdgeInsets.zero,
+                ),
                 onPressed: snapshot.phase == ConnectionPhase.connected
                     ? () => controller.pollOnceNow()
                     : null,
-                icon: const Icon(Icons.refresh_rounded, size: 20),
+                icon: const Icon(Icons.refresh_rounded, size: 19),
               ),
-              const SizedBox(width: 4),
+              const SizedBox(width: 12),
             ],
           ),
           body: Padding(
@@ -43,38 +53,61 @@ class PeersPage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                _SummaryHeader(snapshot: snapshot),
+                StaggeredEntrance(
+                  index: 0,
+                  child: _SummaryHeader(snapshot: snapshot),
+                ),
                 const SizedBox(height: 12),
                 Expanded(
-                  child: ordered.isEmpty
-                      ? Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              Icon(
-                                Icons.hub_outlined,
-                                size: 40,
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.outline,
-                              ),
-                              const SizedBox(height: 10),
-                              Text(
-                                snapshot.phase.isConnected
-                                    ? '暂未发现其他节点，请稍候...'
-                                    : '当前未连接网络',
-                                style: Theme.of(context).textTheme.bodyMedium,
-                              ),
-                            ],
+                  child: AnimatedSwitcher(
+                    duration: AppMotion.medium,
+                    switchInCurve: AppMotion.emphasizedDecelerate,
+                    switchOutCurve: AppMotion.emphasizedAccelerate,
+                    child: ordered.isEmpty
+                        ? Center(
+                            key: const ValueKey<String>('empty'),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                Container(
+                                  width: 64,
+                                  height: 64,
+                                  decoration: BoxDecoration(
+                                    color: scheme.surfaceContainerHigh,
+                                    borderRadius: BorderRadius.circular(22),
+                                  ),
+                                  child: Icon(
+                                    Icons.hub_outlined,
+                                    size: 30,
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  snapshot.phase.isConnected
+                                      ? '暂未发现其他节点，请稍候...'
+                                      : '当前未连接网络',
+                                  style: Theme.of(context).textTheme.bodyMedium
+                                      ?.copyWith(
+                                        color: scheme.onSurfaceVariant,
+                                      ),
+                                ),
+                              ],
+                            ),
+                          )
+                        : ListView.separated(
+                            key: const ValueKey<String>('list'),
+                            itemCount: ordered.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 10),
+                            itemBuilder: (context, index) {
+                              return StaggeredEntrance(
+                                index: index + 1,
+                                child: _PeerCard(peer: ordered[index]),
+                              );
+                            },
                           ),
-                        )
-                      : ListView.separated(
-                          itemCount: ordered.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 8),
-                          itemBuilder: (context, index) {
-                            return _PeerCard(peer: ordered[index]);
-                          },
-                        ),
+                  ),
                 ),
               ],
             ),
@@ -92,26 +125,29 @@ class _SummaryHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = AppColors.accentFor(snapshot.activeEdition);
+    final scheme = Theme.of(context).colorScheme;
     return Card(
+      color: scheme.primaryContainer.withValues(alpha: 0.5),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(
           children: <Widget>[
             _MetricCell(
               label: '本机虚拟 IP',
               value: snapshot.virtualIpv4.isEmpty ? '-' : snapshot.virtualIpv4,
-              accent: accent,
+              accent: scheme.primary,
             ),
             _MetricCell(
               label: '对等节点',
               value:
                   '${snapshot.remotePeers.length}（P2P ${snapshot.p2pPeerCount} / 中继 ${snapshot.relayPeerCount}）',
+              accent: scheme.onPrimaryContainer,
             ),
             _MetricCell(
               label: '累计流量',
               value:
                   '↓${formatByteCount(snapshot.rxBytes)} ↑${formatByteCount(snapshot.txBytes)}',
+              accent: scheme.onPrimaryContainer,
             ),
           ],
         ),
@@ -129,6 +165,7 @@ class _MetricCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -136,18 +173,18 @@ class _MetricCell extends StatelessWidget {
           Text(
             label,
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
+              color: scheme.onPrimaryContainer.withValues(alpha: 0.78),
               fontSize: 11,
             ),
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: 3),
           Text(
             value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 12.5,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w700,
               color: accent,
             ),
           ),
@@ -164,15 +201,21 @@ class _PeerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final badgeColor = peer.isLocal
-        ? AppColors.proAccent
+    final scheme = Theme.of(context).colorScheme;
+    final badgeBg = peer.isLocal
+        ? scheme.primaryContainer
         : peer.isP2p
-        ? AppColors.communityAccent
-        : AppColors.warning;
+        ? scheme.secondaryContainer
+        : scheme.tertiaryContainer;
+    final badgeFg = peer.isLocal
+        ? scheme.onPrimaryContainer
+        : peer.isP2p
+        ? scheme.onSecondaryContainer
+        : scheme.onTertiaryContainer;
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
@@ -183,75 +226,84 @@ class _PeerCard extends StatelessWidget {
                     peer.displayName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: scheme.onSurface,
                     ),
                   ),
                 ),
+                const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2,
+                    horizontal: 10,
+                    vertical: 3,
                   ),
                   decoration: BoxDecoration(
-                    color: badgeColor.withValues(alpha: 0.14),
+                    color: badgeBg,
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
                     peer.routeKindLabel,
                     style: TextStyle(
                       fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: badgeColor,
+                      fontWeight: FontWeight.w700,
+                      color: badgeFg,
                     ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Row(
               children: <Widget>[
-                InkWell(
-                  borderRadius: BorderRadius.circular(6),
-                  onTap: peer.ipv4.isEmpty
-                      ? null
-                      : () async {
-                          await Clipboard.setData(
-                            ClipboardData(text: peer.ipv4),
-                          );
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text('已复制 IP：${peer.ipv4}'),
-                                duration: const Duration(seconds: 2),
-                              ),
+                Material(
+                  color: scheme.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(999),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: peer.ipv4.isEmpty
+                        ? null
+                        : () async {
+                            await Clipboard.setData(
+                              ClipboardData(text: peer.ipv4),
                             );
-                          }
-                        },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 2),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Text(
-                          peer.ipv4.isEmpty ? '-' : peer.ipv4,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontFamily: 'Consolas',
-                            color: Theme.of(context).colorScheme.primary,
-                            fontWeight: FontWeight.w500,
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('已复制 IP：${peer.ipv4}'),
+                                  duration: const Duration(seconds: 2),
+                                ),
+                              );
+                            }
+                          },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Text(
+                            peer.ipv4.isEmpty ? '-' : peer.ipv4,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontFamily: 'Consolas',
+                              color: scheme.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
-                        ),
-                        if (peer.ipv4.isNotEmpty) ...<Widget>[
-                          const SizedBox(width: 4),
-                          Icon(
-                            Icons.copy_rounded,
-                            size: 13,
-                            color: Theme.of(context).colorScheme.outline,
-                          ),
+                          if (peer.ipv4.isNotEmpty) ...<Widget>[
+                            const SizedBox(width: 5),
+                            Icon(
+                              Icons.copy_rounded,
+                              size: 13,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -259,9 +311,10 @@ class _PeerCard extends StatelessWidget {
                 if (!peer.isLocal && peer.latencyMs != null)
                   Text(
                     '${peer.latencyMs!.toStringAsFixed(1)} ms',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: scheme.onSurface,
                     ),
                   ),
                 if (!peer.isLocal && peer.lossRate != null) ...<Widget>[
@@ -270,16 +323,16 @@ class _PeerCard extends StatelessWidget {
                     '丢包 ${peer.lossRate!.toStringAsFixed(1)}%',
                     style: TextStyle(
                       fontSize: 11.5,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      color: scheme.onSurfaceVariant,
                     ),
                   ),
                 ],
               ],
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Wrap(
-              spacing: 12,
-              runSpacing: 4,
+              spacing: 6,
+              runSpacing: 6,
               children: <Widget>[
                 if (peer.tunnelProto.isNotEmpty)
                   _MetaChip('协议 ${peer.tunnelProto.toUpperCase()}'),
@@ -288,7 +341,8 @@ class _PeerCard extends StatelessWidget {
                   _MetaChip(
                     '↓${formatByteCount(peer.rxBytes)} ↑${formatByteCount(peer.txBytes)}',
                   ),
-                if (peer.version.isNotEmpty) _MetaChip('v${peer.version.replaceFirst(RegExp(r'^v'), '')}'),
+                if (peer.version.isNotEmpty)
+                  _MetaChip('v${peer.version.replaceFirst(RegExp(r'^v'), '')}'),
               ],
             ),
           ],
@@ -305,11 +359,20 @@ class _MetaChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: TextStyle(
-        fontSize: 11,
-        color: Theme.of(context).colorScheme.onSurfaceVariant,
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 11,
+          color: scheme.onSurfaceVariant,
+          fontWeight: FontWeight.w500,
+        ),
       ),
     );
   }

@@ -5,8 +5,10 @@ import 'package:material_ui/material_ui.dart';
 import '../models/app_settings.dart';
 import '../models/community_config.dart';
 import '../models/pro_models.dart';
+import '../models/terracotta_models.dart';
 import '../state/app_controller.dart';
 import '../theme/app_theme.dart';
+import 'motion.dart';
 
 class AdvancedSettingsPage extends StatefulWidget {
   const AdvancedSettingsPage({
@@ -51,6 +53,10 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
   late final TextEditingController _proRpcPortCtrl;
   late final TextEditingController _proExtraArgsCtrl;
 
+  // Terracotta text controllers
+  late final TextEditingController _tcRpcPortCtrl;
+  late final TextEditingController _tcExtraArgsCtrl;
+
   // Core & System text controllers
   late final TextEditingController _preferredVersionCtrl;
   late final TextEditingController _customCorePathCtrl;
@@ -62,12 +68,13 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
   void initState() {
     super.initState();
     _tabController = TabController(
-      length: 3,
+      length: 4,
       vsync: this,
-      initialIndex: widget.initialTab.clamp(0, 2),
+      initialIndex: widget.initialTab.clamp(0, 3),
     );
     final c = widget.controller.communityConfig;
     final p = widget.controller.proConfig;
+    final t = widget.controller.terracottaConfig;
     final s = widget.controller.settings;
 
     _instanceNameCtrl = TextEditingController(text: c.instanceName);
@@ -101,6 +108,9 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
     _proRpcPortCtrl = TextEditingController(text: p.rpcPortalPort.toString());
     _proExtraArgsCtrl = TextEditingController(text: p.extraArgs);
 
+    _tcRpcPortCtrl = TextEditingController(text: t.rpcPortalPort.toString());
+    _tcExtraArgsCtrl = TextEditingController(text: t.extraArgs);
+
     _preferredVersionCtrl = TextEditingController(text: s.preferredCoreVersion);
     _customCorePathCtrl = TextEditingController(text: s.customCorePath);
     _customCliPathCtrl = TextEditingController(text: s.customCliPath);
@@ -130,6 +140,8 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
     _manualTokenCtrl.dispose();
     _proRpcPortCtrl.dispose();
     _proExtraArgsCtrl.dispose();
+    _tcRpcPortCtrl.dispose();
+    _tcExtraArgsCtrl.dispose();
     _preferredVersionCtrl.dispose();
     _customCorePathCtrl.dispose();
     _customCliPathCtrl.dispose();
@@ -160,19 +172,53 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
     return AnimatedBuilder(
       animation: widget.controller,
       builder: (context, _) {
+        final scheme = Theme.of(context).colorScheme;
         return Scaffold(
           appBar: AppBar(
             title: const Text(
               '高级设置',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700),
             ),
-            bottom: TabBar(
-              controller: _tabController,
-              tabs: const <Tab>[
-                Tab(text: '社区版参数'),
-                Tab(text: 'Pro 设置'),
-                Tab(text: '内核与系统'),
-              ],
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(50),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+                child: Container(
+                  height: 40,
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: TabBar(
+                    controller: _tabController,
+                    dividerColor: Colors.transparent,
+                    indicatorSize: TabBarIndicatorSize.tab,
+                    indicator: BoxDecoration(
+                      color: scheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    labelColor: scheme.onPrimaryContainer,
+                    unselectedLabelColor: scheme.onSurfaceVariant,
+                    labelStyle: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    unselectedLabelStyle: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    labelPadding: const EdgeInsets.symmetric(horizontal: 2),
+                    splashBorderRadius: BorderRadius.circular(999),
+                    tabs: const <Tab>[
+                      Tab(text: '社区版'),
+                      Tab(text: 'Pro 版'),
+                      Tab(text: '陶瓦联机'),
+                      Tab(text: '内核与系统'),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
           body: TabBarView(
@@ -180,6 +226,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
             children: <Widget>[
               _buildCommunityTab(context),
               _buildProTab(context),
+              _buildTerracottaTab(context),
               _buildSystemTab(context),
             ],
           ),
@@ -192,7 +239,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
     final c = widget.controller.communityConfig;
     return ListView(
       padding: const EdgeInsets.all(14),
-      children: <Widget>[
+      children: _staggerCards(<Widget>[
         _GroupCard(
           title: '网络与路由',
           initiallyExpanded: true,
@@ -283,27 +330,30 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
                 c.copyWith(noListener: v),
               ),
             ),
-            if (!c.noListener) ...<Widget>[
-              TextField(
-                controller: _listenersCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: '监听地址 (--listeners，每行一个)',
-                  hintText: '如 11010 或 tcp://0.0.0.0:11010',
-                ),
-                onChanged: (v) => widget.controller.updateCommunityConfig(
-                  c.copyWith(
-                    listeners: CommunityConfig.parseLineSeparatedItems(v),
+            SmoothExpand(
+              show: !c.noListener,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: TextField(
+                  controller: _listenersCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: '监听地址 (--listeners，每行一个)',
+                    hintText: '如 11010 或 tcp://0.0.0.0:11010',
+                  ),
+                  onChanged: (v) => widget.controller.updateCommunityConfig(
+                    c.copyWith(
+                      listeners: CommunityConfig.parseLineSeparatedItems(v),
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(height: 10),
-            ],
+            ),
             TextField(
               controller: _externalNodeCtrl,
               decoration: const InputDecoration(
                 labelText: '外部共享发现节点 (-e / --external-node)',
-                hintText: '如 tcp://public.easytier.top:11010',
+                hintText: '如 tcp://node.example.com:11010',
               ),
               onChanged: (v) => widget.controller.updateCommunityConfig(
                 c.copyWith(externalNode: v),
@@ -540,8 +590,9 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
                 c.copyWith(multiThread: v),
               ),
             ),
-            if (c.multiThread)
-              Padding(
+            SmoothExpand(
+              show: c.multiThread,
+              child: Padding(
                 padding: const EdgeInsets.only(bottom: 6),
                 child: TextField(
                   controller: _multiThreadCountCtrl,
@@ -566,6 +617,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
                   },
                 ),
               ),
+            ),
             const Divider(height: 16),
             _compactSwitch(
               '禁用普通自动 P2P (--disable-p2p)',
@@ -629,34 +681,37 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
                 c.copyWith(disableEncryption: v),
               ),
             ),
-            if (!c.disableEncryption) ...<Widget>[
-              const SizedBox(height: 6),
-              DropdownButtonFormField<String>(
-                    isExpanded: true,
-                initialValue:
-                    CommunityConfig.supportedEncryptionAlgorithms.contains(
-                      c.encryptionAlgorithm,
-                    )
-                        ? c.encryptionAlgorithm
-                        : '',
-                decoration: const InputDecoration(labelText: '加密算法'),
-                items: CommunityConfig.supportedEncryptionAlgorithms
-                    .map(
-                      (a) => DropdownMenuItem<String>(
-                        value: a,
-                        child: Text(a.isEmpty ? '默认算法' : a),
-                      ),
-                    )
-                    .toList(growable: false),
-                onChanged: (v) {
-                  if (v != null) {
-                    widget.controller.updateCommunityConfig(
-                      c.copyWith(encryptionAlgorithm: v),
-                    );
-                  }
-                },
+            SmoothExpand(
+              show: !c.disableEncryption,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  initialValue:
+                      CommunityConfig.supportedEncryptionAlgorithms.contains(
+                        c.encryptionAlgorithm,
+                      )
+                      ? c.encryptionAlgorithm
+                      : '',
+                  decoration: const InputDecoration(labelText: '加密算法'),
+                  items: CommunityConfig.supportedEncryptionAlgorithms
+                      .map(
+                        (a) => DropdownMenuItem<String>(
+                          value: a,
+                          child: Text(a.isEmpty ? '默认算法' : a),
+                        ),
+                      )
+                      .toList(growable: false),
+                  onChanged: (v) {
+                    if (v != null) {
+                      widget.controller.updateCommunityConfig(
+                        c.copyWith(encryptionAlgorithm: v),
+                      );
+                    }
+                  },
+                ),
               ),
-            ],
+            ),
             const SizedBox(height: 4),
             _compactSwitch(
               '私有模式（拒绝其他网络经本机中转）',
@@ -700,8 +755,9 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
                 c.copyWith(acceptDns: v),
               ),
             ),
-            if (c.acceptDns)
-              Padding(
+            SmoothExpand(
+              show: c.acceptDns,
+              child: Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: TextField(
                   controller: _tldDnsZoneCtrl,
@@ -714,6 +770,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
                   ),
                 ),
               ),
+            ),
             const SizedBox(height: 4),
             _compactSwitch(
               '绑定物理网卡 (--bind-device，避免路由环路)',
@@ -777,11 +834,10 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
             ),
             const SizedBox(height: 10),
             Container(
-              padding: const EdgeInsets.all(10),
+              padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest
-                    .withValues(alpha: 0.45),
-                borderRadius: BorderRadius.circular(10),
+                color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                borderRadius: BorderRadius.circular(16),
               ),
               child: SelectableText(
                 c.toRedactedCommandPreview(),
@@ -820,7 +876,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
             ),
           ],
         ),
-      ],
+      ]),
     );
   }
 
@@ -828,7 +884,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
     final p = widget.controller.proConfig;
     return ListView(
       padding: const EdgeInsets.all(14),
-      children: <Widget>[
+      children: _staggerCards(<Widget>[
         Card(
           child: Padding(
             padding: const EdgeInsets.all(14),
@@ -971,13 +1027,12 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
                 const SizedBox(height: 6),
                 Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 8,
+                    horizontal: 12,
+                    vertical: 9,
                   ),
                   decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainerHighest
-                        .withValues(alpha: 0.45),
-                    borderRadius: BorderRadius.circular(10),
+                    color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(16),
                   ),
                   child: Row(
                     children: <Widget>[
@@ -1080,7 +1135,293 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
             ),
           ),
         ),
-      ],
+      ]),
+    );
+  }
+
+  Widget _buildTerracottaTab(BuildContext context) {
+    final controller = widget.controller;
+    final t = controller.terracottaConfig;
+    final publicNodes = controller.terracottaPublicNodes;
+    final preview = t.toRedactedCommandPreview(
+      extraPublicNodes: controller.terracottaDynamicNodes,
+    );
+
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: _staggerCards(<Widget>[
+        _GroupCard(
+          title: '陶瓦联机参数（Scaffolding 协议）',
+          initiallyExpanded: true,
+          children: <Widget>[
+            SwitchListTile.adaptive(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                '仅 P2P 模式 (--p2p-only)',
+                style: TextStyle(fontSize: 12.5),
+              ),
+              subtitle: const Text(
+                '禁止通过中继节点转发游戏流量，仅允许直连打洞',
+                style: TextStyle(fontSize: 11),
+              ),
+              value: t.p2pOnly,
+              onChanged: (v) => controller.updateTerracottaConfig(
+                t.copyWith(p2pOnly: v),
+              ),
+            ),
+            SwitchListTile.adaptive(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                '加入房间时局域网自动广播',
+                style: TextStyle(fontSize: 12.5),
+              ),
+              subtitle: const Text(
+                '通过 224.0.2.60:4445 广播，让 Minecraft 多人列表自动发现房间',
+                style: TextStyle(fontSize: 11),
+              ),
+              value: t.enableLanBroadcast,
+              onChanged: (v) => controller.updateTerracottaConfig(
+                t.copyWith(enableLanBroadcast: v),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: TextField(
+                    controller: _tcRpcPortCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'RPC 管理端口',
+                    ),
+                    onChanged: (v) {
+                      final parsed = int.tryParse(v.trim());
+                      if (parsed != null) {
+                        controller.updateTerracottaConfig(
+                          t.copyWith(rpcPortalPort: parsed),
+                        );
+                      }
+                    },
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    initialValue:
+                        CommunityConfig.supportedLogLevels.contains(
+                          t.consoleLogLevel,
+                        )
+                        ? t.consoleLogLevel
+                        : 'info',
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: '控制台日志级别',
+                    ),
+                    items: CommunityConfig.supportedLogLevels
+                        .map(
+                          (level) => DropdownMenuItem<String>(
+                            value: level,
+                            child: Text(
+                              level,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(growable: false),
+                    onChanged: (v) {
+                      if (v == null) return;
+                      controller.updateTerracottaConfig(
+                        t.copyWith(consoleLogLevel: v),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _tcExtraArgsCtrl,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: '附加启动参数 (Extra Args)',
+                hintText: '可选，如 --disable-sym-hole-punching',
+              ),
+              onChanged: (v) => controller.updateTerracottaConfig(
+                t.copyWith(extraArgs: v),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Icon(
+                      Icons.lock_outline_rounded,
+                      size: 16,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 6),
+                    const Expanded(
+                      child: Text(
+                        '内置陶瓦公共节点（与 HMCL / 陶瓦官方统一，已锁定）',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: '同步 HMCL 节点列表',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: controller.isRefreshingTerracottaNodes
+                          ? null
+                          : () => controller.refreshTerracottaPublicNodes(
+                              forceRefresh: true,
+                            ),
+                      icon: controller.isRefreshingTerracottaNodes
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.refresh_rounded, size: 18),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '同步源：${TerracottaConfig.hmclNodeListUrl}（只读，不可更改）',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      for (final node in publicNodes)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 1.5),
+                          child: SelectableText(
+                            node,
+                            style: const TextStyle(
+                              fontFamily: 'Consolas',
+                              fontSize: 11.5,
+                              height: 1.35,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    const Expanded(
+                      child: Text(
+                        '启动命令预览（密钥已脱敏）',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: '复制命令',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () async {
+                        await Clipboard.setData(ClipboardData(text: preview));
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('已复制脱敏命令')),
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.copy_rounded, size: 18),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: SelectableText(
+                    preview,
+                    style: const TextStyle(
+                      fontFamily: 'Consolas',
+                      fontSize: 11.5,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          color: Theme.of(
+            context,
+          ).colorScheme.secondaryContainer.withValues(alpha: 0.55),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Icon(
+                  Icons.verified_outlined,
+                  size: 18,
+                  color: Theme.of(context).colorScheme.onSecondaryContainer,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '兼容 Terracotta / HMCL / PCL2 / ZalithLauncher2（Scaffolding 标准协议，内置节点与 HMCL 启动器统一且锁定只读）。'
+                    '因默认启用 --no-tun，无需管理员提权即可直接联机。',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: Theme.of(context).colorScheme.onSecondaryContainer,
+                      height: 1.45,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ]),
     );
   }
 
@@ -1091,7 +1432,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
 
     return ListView(
       padding: const EdgeInsets.all(14),
-      children: <Widget>[
+      children: _staggerCards(<Widget>[
         Card(
           child: Padding(
             padding: const EdgeInsets.all(14),
@@ -1122,141 +1463,182 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
                   },
                 ),
                 const SizedBox(height: 12),
-                if (s.coreBinarySource == CoreBinarySource.managed) ...<Widget>[
-                  DropdownButtonFormField<DownloadMirror>(
-                    isExpanded: true,
-                    initialValue: s.downloadMirror,
-                    decoration: const InputDecoration(labelText: '下载镜像通道'),
-                    items: DownloadMirror.values
-                        .map(
-                          (m) => DropdownMenuItem<DownloadMirror>(
-                            value: m,
-                            child: Text(
-                              m.label,
-                              overflow: TextOverflow.ellipsis,
+                AnimatedSize(
+                  duration: AppMotion.medium,
+                  curve: AppMotion.emphasizedDecelerate,
+                  alignment: Alignment.topCenter,
+                  child: AnimatedSwitcher(
+                    duration: AppMotion.fast,
+                    switchInCurve: AppMotion.emphasizedDecelerate,
+                    switchOutCurve: AppMotion.emphasizedAccelerate,
+                    child: s.coreBinarySource == CoreBinarySource.managed
+                        ? Column(
+                            key: const ValueKey<CoreBinarySource>(
+                              CoreBinarySource.managed,
                             ),
-                          ),
-                        )
-                        .toList(growable: false),
-                    onChanged: (v) {
-                      if (v != null) {
-                        widget.controller.updateSettings(
-                          s.copyWith(downloadMirror: v),
-                        );
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: _preferredVersionCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '指定版本号 (留空自动获取最新)',
-                      hintText: '例如 v2.6.4',
-                    ),
-                    onChanged: (v) => widget.controller.updateSettings(
-                      s.copyWith(preferredCoreVersion: v),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  if (progress != null) ...<Widget>[
-                    LinearProgressIndicator(value: progress.fraction),
-                    const SizedBox(height: 6),
-                    Text(
-                      '${progress.stageMessage} (${formatByteCount(progress.downloadedBytes)})',
-                      style: const TextStyle(fontSize: 11.5),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                  FilledButton.icon(
-                    onPressed: widget.controller.snapshot.phase.isBusy
-                        ? null
-                        : () => widget.controller.downloadCore(),
-                    icon: const Icon(Icons.download_rounded, size: 18),
-                    label: Text(
-                      binaries?.isReady == true ? '重新下载 / 更新 Win64 内核' : '立即下载 Win64 内核',
-                    ),
-                  ),
-                ] else ...<Widget>[
-                  Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: TextField(
-                          controller: _customCorePathCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'easytier-core.exe 路径',
-                          ),
-                          onChanged: (v) => widget.controller.updateSettings(
-                            s.copyWith(customCorePath: v),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      OutlinedButton(
-                        onPressed: () async {
-                          final picked = await openFile(
-                            acceptedTypeGroups: const <XTypeGroup>[
-                              XTypeGroup(
-                                label: 'Executable',
-                                extensions: <String>['exe'],
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: <Widget>[
+                              DropdownButtonFormField<DownloadMirror>(
+                                isExpanded: true,
+                                initialValue: s.downloadMirror,
+                                decoration: const InputDecoration(
+                                  labelText: '下载镜像通道',
+                                ),
+                                items: DownloadMirror.values
+                                    .map(
+                                      (m) => DropdownMenuItem<DownloadMirror>(
+                                        value: m,
+                                        child: Text(
+                                          m.label,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    )
+                                    .toList(growable: false),
+                                onChanged: (v) {
+                                  if (v != null) {
+                                    widget.controller.updateSettings(
+                                      s.copyWith(downloadMirror: v),
+                                    );
+                                  }
+                                },
+                              ),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: _preferredVersionCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: '指定版本号 (留空自动获取最新)',
+                                  hintText: '例如 v2.6.4',
+                                ),
+                                onChanged: (v) =>
+                                    widget.controller.updateSettings(
+                                      s.copyWith(preferredCoreVersion: v),
+                                    ),
+                              ),
+                              const SizedBox(height: 10),
+                              if (progress != null) ...<Widget>[
+                                LinearProgressIndicator(
+                                  value: progress.fraction,
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  '${progress.stageMessage} (${formatByteCount(progress.downloadedBytes)})',
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                                const SizedBox(height: 8),
+                              ],
+                              FilledButton.icon(
+                                onPressed:
+                                    widget.controller.snapshot.phase.isBusy
+                                    ? null
+                                    : () => widget.controller.downloadCore(),
+                                icon: const Icon(
+                                  Icons.download_rounded,
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  binaries?.isReady == true
+                                      ? '重新下载 / 更新 Win64 内核'
+                                      : '立即下载 Win64 内核',
+                                ),
                               ),
                             ],
-                          );
-                          if (picked != null) {
-                            _customCorePathCtrl.text = picked.path;
-                            await widget.controller.updateSettings(
-                              s.copyWith(customCorePath: picked.path),
-                            );
-                          }
-                        },
-                        child: const Text('浏览'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: TextField(
-                          controller: _customCliPathCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'easytier-cli.exe 路径 (留空自动同目录匹配)',
-                          ),
-                          onChanged: (v) => widget.controller.updateSettings(
-                            s.copyWith(customCliPath: v),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      OutlinedButton(
-                        onPressed: () async {
-                          final picked = await openFile(
-                            acceptedTypeGroups: const <XTypeGroup>[
-                              XTypeGroup(
-                                label: 'Executable',
-                                extensions: <String>['exe'],
+                          )
+                        : Column(
+                            key: const ValueKey<CoreBinarySource>(
+                              CoreBinarySource.custom,
+                            ),
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: <Widget>[
+                              Row(
+                                children: <Widget>[
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _customCorePathCtrl,
+                                      decoration: const InputDecoration(
+                                        labelText: 'easytier-core.exe 路径',
+                                      ),
+                                      onChanged: (v) =>
+                                          widget.controller.updateSettings(
+                                            s.copyWith(customCorePath: v),
+                                          ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  OutlinedButton(
+                                    onPressed: () async {
+                                      final picked = await openFile(
+                                        acceptedTypeGroups: const <XTypeGroup>[
+                                          XTypeGroup(
+                                            label: 'Executable',
+                                            extensions: <String>['exe'],
+                                          ),
+                                        ],
+                                      );
+                                      if (picked != null) {
+                                        _customCorePathCtrl.text = picked.path;
+                                        await widget.controller.updateSettings(
+                                          s.copyWith(
+                                            customCorePath: picked.path,
+                                          ),
+                                        );
+                                      }
+                                    },
+                                    child: const Text('浏览'),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: <Widget>[
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _customCliPathCtrl,
+                                      decoration: const InputDecoration(
+                                        labelText:
+                                            'easytier-cli.exe 路径 (留空自动同目录匹配)',
+                                      ),
+                                      onChanged: (v) =>
+                                          widget.controller.updateSettings(
+                                            s.copyWith(customCliPath: v),
+                                          ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  OutlinedButton(
+                                    onPressed: () async {
+                                      final picked = await openFile(
+                                        acceptedTypeGroups: const <XTypeGroup>[
+                                          XTypeGroup(
+                                            label: 'Executable',
+                                            extensions: <String>['exe'],
+                                          ),
+                                        ],
+                                      );
+                                      if (picked != null) {
+                                        _customCliPathCtrl.text = picked.path;
+                                        await widget.controller.updateSettings(
+                                          s.copyWith(
+                                            customCliPath: picked.path,
+                                          ),
+                                        );
+                                      }
+                                    },
+                                    child: const Text('浏览'),
+                                  ),
+                                ],
                               ),
                             ],
-                          );
-                          if (picked != null) {
-                            _customCliPathCtrl.text = picked.path;
-                            await widget.controller.updateSettings(
-                              s.copyWith(customCliPath: picked.path),
-                            );
-                          }
-                        },
-                        child: const Text('浏览'),
-                      ),
-                    ],
+                          ),
                   ),
-                ],
+                ),
                 const SizedBox(height: 10),
                 if (binaries != null)
                   Container(
-                    padding: const EdgeInsets.all(10),
+                    padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.surfaceContainerHighest
-                          .withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(10),
+                      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(16),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1368,8 +1750,18 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
             ),
           ),
         ),
-      ],
+      ]),
     );
+  }
+
+  List<Widget> _staggerCards(List<Widget> items) {
+    var cardIndex = 0;
+    return items
+        .map((widget) {
+          if (widget is SizedBox) return widget;
+          return StaggeredEntrance(index: cardIndex++, child: widget);
+        })
+        .toList(growable: false);
   }
 
   Widget _compactSwitch(
@@ -1406,11 +1798,11 @@ class _GroupCard extends StatelessWidget {
         initiallyExpanded: initiallyExpanded,
         shape: const Border(),
         collapsedShape: const Border(),
-        tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-        childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+        tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         title: Text(
           title,
-          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
         ),
         children: children,
       ),

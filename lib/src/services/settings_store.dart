@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../models/app_settings.dart';
 import '../models/community_config.dart';
 import '../models/pro_models.dart';
+import '../models/terracotta_models.dart';
 
 class SettingsStore {
   SettingsStore({
@@ -24,6 +25,7 @@ class SettingsStore {
   static const String _settingsKey = 'etpcc.app_settings.v1';
   static const String _communityConfigKey = 'etpcc.community_config.v1';
   static const String _proConfigKey = 'etpcc.pro_config.v1';
+  static const String _terracottaConfigKey = 'etpcc.terracotta_config.v1';
 
   final Future<SharedPreferences> Function() _preferencesProvider;
   final Future<Directory> Function() _supportDirProvider;
@@ -116,6 +118,33 @@ class SettingsStore {
   Future<void> saveProConfig(ProConfig config) async {
     final prefs = await _preferencesProvider();
     await prefs.setString(_proConfigKey, jsonEncode(config.toJson()));
+  }
+
+  Future<TerracottaConfig> loadTerracottaConfig() async {
+    final prefs = await _preferencesProvider();
+    final raw = prefs.getString(_terracottaConfigKey);
+    if (raw == null || raw.trim().isEmpty) {
+      return const TerracottaConfig();
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        return TerracottaConfig.fromJson(decoded);
+      }
+      if (decoded is Map) {
+        return TerracottaConfig.fromJson(
+          decoded.map((k, v) => MapEntry(k.toString(), v)),
+        );
+      }
+    } catch (_) {
+      // Fallback to default config.
+    }
+    return const TerracottaConfig();
+  }
+
+  Future<void> saveTerracottaConfig(TerracottaConfig config) async {
+    final prefs = await _preferencesProvider();
+    await prefs.setString(_terracottaConfigKey, jsonEncode(config.toJson()));
   }
 
   Future<ProTokenSet?> loadProTokenSet() async {
