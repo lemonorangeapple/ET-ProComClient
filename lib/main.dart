@@ -77,6 +77,7 @@ class EtProComClientApp extends StatelessWidget {
         final appWidget = MaterialApp(
           title: 'ET-ProComClient',
           debugShowCheckedModeBanner: false,
+          locale: const Locale('zh', 'CN'),
           theme: AppTheme.light(edition: edition),
           darkTheme: AppTheme.dark(edition: edition),
           themeMode: controller.settings.themePreference.themeMode,

@@ -24,6 +24,8 @@ class AppTheme {
   const AppTheme._();
 
   static const List<String> fontFallback = <String>[
+    'Microsoft YaHei',
+    '微软雅黑',
     'Microsoft YaHei UI',
     'Segoe UI',
     'PingFang SC',
