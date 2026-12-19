@@ -142,21 +142,21 @@
 
 ```mermaid
 flowchart TD
-    UI["Flutter Material You UI\n(HomePage / AdvancedSettings / Peers / Logs)"]
-    Motion["AppTheme & AppMotion\n(M3 动态配色与有限动效)"]
-    Ctrl["AppController\n(单网络状态机 / 操作队列 / 模式互斥切换)"]
+    UI["Flutter Material You UI<br/>(HomePage / AdvancedSettings / Peers / Logs)"]
+    Motion["AppTheme 与 AppMotion<br/>(M3 动态配色与有限动效)"]
+    Ctrl["AppController<br/>(单网络状态机 / 操作队列 / 模式互斥切换)"]
 
-    subgraph Services["核心服务层 (lib/src/services/)"]
-        Bin["CoreBinaryManager\n(OS/架构识别 · 镜像下载 · 安全解压 · chmod +x)"]
-        Proc["CoreProcessRunner\n(easytier-core 生命周期与日志捕获)"]
-        Poll["CoreStatusPoller\n(RPC 状态轮询 · 速率计算 · 节点解析)"]
-        Pro["ProConsoleClient\n(OAuth 设备码 · Token 刷新 · 节点注册)"]
-        TC["TerracottaScaffoldingService\n(Scaffolding 协议 · LAN 扫描广播 · HMCL 节点同步)"]
-        Tray["DesktopTrayService\n(Windows .ico / Unix .png 托盘常驻)"]
-        Store["SettingsStore\n(本地配置持久化 · Machine ID)"]
+    subgraph Services["核心服务层 lib/src/services"]
+        Bin["CoreBinaryManager<br/>(OS/架构识别 / 镜像下载 / 安全解压 / chmod +x)"]
+        Proc["CoreProcessRunner<br/>(easytier-core 生命周期与日志捕获)"]
+        Poll["CoreStatusPoller<br/>(RPC 状态轮询 / 速率计算 / 节点解析)"]
+        Pro["ProConsoleClient<br/>(OAuth 设备码 / Token 刷新 / 节点注册)"]
+        TC["TerracottaScaffoldingService<br/>(Scaffolding 协议 / LAN 扫描广播 / HMCL 节点同步)"]
+        Tray["DesktopTrayService<br/>(Windows .ico / Unix .png 托盘常驻)"]
+        Store["SettingsStore<br/>(本地配置持久化 / Machine ID)"]
     end
 
-    Core["EasyTier Core\n(easytier-core / easytier-cli)"]
+    Core["EasyTier Core<br/>(easytier-core / easytier-cli)"]
 
     UI --> Motion
     UI --> Ctrl
