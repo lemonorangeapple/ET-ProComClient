@@ -245,7 +245,9 @@ class _LogsPageState extends State<LogsPage> {
                                     child: Text.rich(
                                       TextSpan(
                                         style: const TextStyle(
-                                          fontFamily: 'Consolas',
+                                          fontFamily: AppTheme.monoFontFamily,
+                                          fontFamilyFallback:
+                                              AppTheme.monoFontFallback,
                                           fontSize: 11.5,
                                           height: 1.38,
                                         ),

@@ -65,10 +65,13 @@ class NoopTrayService implements TrayService {
 class DesktopTrayService extends TrayService with TrayListener, WindowListener {
   DesktopTrayService();
 
-  static const String _idleIcon = 'assets/icons/tray_idle.ico';
-  static const String _communityIcon = 'assets/icons/tray_community.ico';
-  static const String _proIcon = 'assets/icons/tray_pro.ico';
-  static const String _terracottaIcon = 'assets/icons/tray_terracotta.ico';
+  String get _iconExt =>
+      defaultTargetPlatform == TargetPlatform.windows ? 'ico' : 'png';
+
+  String get _idleIcon => 'assets/icons/tray_idle.$_iconExt';
+  String get _communityIcon => 'assets/icons/tray_community.$_iconExt';
+  String get _proIcon => 'assets/icons/tray_pro.$_iconExt';
+  String get _terracottaIcon => 'assets/icons/tray_terracotta.$_iconExt';
 
   bool _initialized = false;
   bool _quitting = false;
@@ -128,7 +131,7 @@ class DesktopTrayService extends TrayService with TrayListener, WindowListener {
     windowManager.addListener(this);
 
     await _applyIcon(_idleIcon);
-    await trayManager.setToolTip('ET-ProComClient - 未连接');
+    await _applyTooltip('ET-ProComClient - 未连接');
     await _rebuildMenu();
 
     _initialized = true;
@@ -141,7 +144,7 @@ class DesktopTrayService extends TrayService with TrayListener, WindowListener {
 
     final iconPath = _iconForSnapshot(snapshot);
     await _applyIcon(iconPath);
-    await trayManager.setToolTip(_tooltipForSnapshot(snapshot));
+    await _applyTooltip(_tooltipForSnapshot(snapshot));
     await _rebuildMenu();
   }
 
@@ -175,7 +178,11 @@ class DesktopTrayService extends TrayService with TrayListener, WindowListener {
     trayManager.removeListener(this);
     windowManager.removeListener(this);
     await windowManager.setPreventClose(false);
-    await trayManager.destroy();
+    try {
+      await trayManager.destroy();
+    } catch (_) {
+      // Ignore tray teardown errors on environments without a status notifier.
+    }
     _initialized = false;
   }
 
@@ -186,7 +193,7 @@ class DesktopTrayService extends TrayService with TrayListener, WindowListener {
 
   @override
   void onTrayIconRightMouseDown() {
-    unawaited(trayManager.popUpContextMenu());
+    unawaited(_popUpMenuSafely());
   }
 
   @override
@@ -206,7 +213,11 @@ class DesktopTrayService extends TrayService with TrayListener, WindowListener {
       await _onExitRequested?.call();
     } finally {
       await windowManager.setPreventClose(false);
-      await trayManager.destroy();
+      try {
+        await trayManager.destroy();
+      } catch (_) {
+        // Ignore tray teardown errors on environments without a status notifier.
+      }
       await windowManager.close();
     }
   }
@@ -237,6 +248,24 @@ class DesktopTrayService extends TrayService with TrayListener, WindowListener {
       await trayManager.setIcon(iconPath);
     } catch (_) {
       // Ignore asset lookup failure in non-bundled debug environments.
+    }
+  }
+
+  Future<void> _applyTooltip(String tooltip) async {
+    // tray_manager 0.5.x on Linux does not implement setToolTip.
+    if (defaultTargetPlatform == TargetPlatform.linux) return;
+    try {
+      await trayManager.setToolTip(tooltip);
+    } catch (_) {
+      // Ignore unsupported tooltip updates on desktop backends.
+    }
+  }
+
+  Future<void> _popUpMenuSafely() async {
+    try {
+      await trayManager.popUpContextMenu();
+    } catch (_) {
+      // Ignore if backend handles context menu natively or lacks a tray host.
     }
   }
 
@@ -295,6 +324,10 @@ class DesktopTrayService extends TrayService with TrayListener, WindowListener {
       ],
     );
 
-    await trayManager.setContextMenu(menu);
+    try {
+      await trayManager.setContextMenu(menu);
+    } catch (_) {
+      // Ignore menu registration failures when no desktop tray host is available.
+    }
   }
 }

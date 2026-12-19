@@ -132,6 +132,9 @@ class AppController extends ChangeNotifier {
   String? get proNoticeMessage => _proNoticeMessage;
   CoreDownloadProgress? get downloadProgress => _downloadProgress;
   ResolvedCoreBinaries? get binaries => _binaries;
+  CorePlatformTarget get platformTarget => _binaryManager.platformTarget;
+  String get coreExecutableName => _binaryManager.coreExecutableName;
+  String get cliExecutableName => _binaryManager.cliExecutableName;
   String? get coreVersion => _coreVersion;
   bool get isElevated => _isElevated;
   String get machineId => _machineId;
@@ -401,7 +404,7 @@ class AppController extends ChangeNotifier {
       _setSnapshot(
         _snapshot.copyWith(
           phase: ConnectionPhase.downloadingCore,
-          statusMessage: '正在准备下载 Win64 内核...',
+          statusMessage: '正在准备下载 ${platformTarget.displayLabel} 内核...',
           clearErrorDetail: true,
         ),
       );
@@ -424,7 +427,7 @@ class AppController extends ChangeNotifier {
       _addLog(
         'core',
         LogLevel.info,
-        '开始下载 Win64 内核 $targetVersion（通道：${_settings.downloadMirror.label}）',
+        '开始下载 ${platformTarget.displayLabel} 内核 $targetVersion（通道：${_settings.downloadMirror.label}）',
       );
 
       final resolved = await _binaryManager.downloadAndInstallCore(
@@ -447,7 +450,11 @@ class AppController extends ChangeNotifier {
       _coreVersion =
           await _binaryManager.probeVersion(resolved.corePath) ??
           CoreBinaryManager.normalizeVersion(targetVersion);
-      _addLog('core', LogLevel.info, 'Win64 内核安装完成：$_coreVersion');
+      _addLog(
+        'core',
+        LogLevel.info,
+        '${platformTarget.displayLabel} 内核安装完成：$_coreVersion',
+      );
 
       if (updateSnapshotPhase) {
         _setSnapshot(
@@ -607,7 +614,9 @@ class AppController extends ChangeNotifier {
       _binaries = resolved;
       if (!resolved.isReady) {
         if (_settings.coreBinarySource == CoreBinarySource.custom) {
-          throw StateError('未找到自定义 easytier-core.exe / easytier-cli.exe，请在高级设置中检查路径');
+          throw StateError(
+            '未找到自定义 $coreExecutableName / $cliExecutableName，请在高级设置中检查路径',
+          );
         }
         resolved = await _downloadCoreInternal(
           generation,
@@ -655,7 +664,18 @@ class AppController extends ChangeNotifier {
       throw StateError(validationError);
     }
     if (!_communityConfig.noTun && !_isElevated) {
-      throw StateError('当前未以管理员权限运行，无法创建 WinTUN 虚拟网卡（请点击上方「提权重启」或开启无 TUN 模式）');
+      if (platformTarget.isWindows) {
+        throw StateError(
+          '当前未以管理员权限运行，无法创建 ${platformTarget.tunDriverLabel} 虚拟网卡（请点击上方「提权重启」或开启无 TUN 模式）',
+        );
+      }
+      _addLog(
+        'community',
+        LogLevel.warn,
+        platformTarget.isLinux
+            ? '当前非 root 权限运行；若未对 $coreExecutableName 执行 setcap cap_net_admin,cap_net_raw+ep，请提权重启或开启无 TUN 模式'
+            : '当前非管理员权限运行；若 ${platformTarget.tunDriverLabel} 虚拟网卡创建失败，请提权重启或开启无 TUN 模式',
+      );
     }
 
     _setSnapshot(
@@ -716,7 +736,18 @@ class AppController extends ChangeNotifier {
     ResolvedCoreBinaries resolved,
   ) async {
     if (!_isElevated) {
-      throw StateError('当前未以管理员权限运行，无法创建 WinTUN 虚拟网卡（请点击上方「提权重启」）');
+      if (platformTarget.isWindows) {
+        throw StateError(
+          '当前未以管理员权限运行，无法创建 ${platformTarget.tunDriverLabel} 虚拟网卡（请点击上方「提权重启」）',
+        );
+      }
+      _addLog(
+        'pro',
+        LogLevel.warn,
+        platformTarget.isLinux
+            ? '当前非 root 权限运行；若未对 $coreExecutableName 执行 setcap cap_net_admin,cap_net_raw+ep，${platformTarget.tunDriverLabel} 虚拟网卡创建可能失败'
+            : '当前非管理员权限运行；若 ${platformTarget.tunDriverLabel} 虚拟网卡创建失败，请点击上方「提权重启」',
+      );
     }
 
     if (_proConfig.authMethod == ProAuthMethod.deviceToken) {

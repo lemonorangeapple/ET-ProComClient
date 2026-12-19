@@ -289,7 +289,8 @@ class _PeerCard extends StatelessWidget {
                             peer.ipv4.isEmpty ? '-' : peer.ipv4,
                             style: TextStyle(
                               fontSize: 12,
-                              fontFamily: 'Consolas',
+                              fontFamily: AppTheme.monoFontFamily,
+                              fontFamilyFallback: AppTheme.monoFontFallback,
                               color: scheme.primary,
                               fontWeight: FontWeight.w600,
                             ),

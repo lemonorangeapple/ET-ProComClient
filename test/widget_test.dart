@@ -47,7 +47,10 @@ void main() {
       binaryManager: CoreBinaryManager(
         supportDirProvider: () async => tempDir,
         isWindowsOverride: false,
-        commandExecutor: (_, _) async => ProcessResult(1, 0, '2.6.4', ''),
+        commandExecutor: (executable, _) async =>
+            executable == 'id'
+                ? ProcessResult(1, 0, '0\n', '')
+                : ProcessResult(1, 0, '2.6.4', ''),
       ),
       proConsoleClient: ProConsoleClient(
         httpClient:
@@ -146,7 +149,7 @@ void main() {
       );
       await tester.tap(find.text('内核与系统'));
       await tester.pumpAndSettle();
-      expect(find.text('Win64 EasyTier 内核来源'), findsOneWidget);
+      expect(find.text('EasyTier 内核来源'), findsOneWidget);
 
       await tester.pageBack();
       await tester.pumpAndSettle();

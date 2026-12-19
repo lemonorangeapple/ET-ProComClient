@@ -12,6 +12,94 @@ import '../models/pro_models.dart';
 typedef CoreCommandExecutor =
     Future<ProcessResult> Function(String executable, List<String> arguments);
 
+enum CorePlatformOs { windows, linux, macos }
+
+enum CoreCpuArch { x64, arm64 }
+
+class CorePlatformTarget {
+  const CorePlatformTarget({required this.os, required this.arch});
+
+  final CorePlatformOs os;
+  final CoreCpuArch arch;
+
+  bool get isWindows => os == CorePlatformOs.windows;
+  bool get isLinux => os == CorePlatformOs.linux;
+  bool get isMacos => os == CorePlatformOs.macos;
+
+  String get coreExecutableName =>
+      isWindows ? 'easytier-core.exe' : 'easytier-core';
+
+  String get cliExecutableName =>
+      isWindows ? 'easytier-cli.exe' : 'easytier-cli';
+
+  String get assetPlatformSlug {
+    final osSlug = switch (os) {
+      CorePlatformOs.windows => 'windows',
+      CorePlatformOs.linux => 'linux',
+      CorePlatformOs.macos => 'macos',
+    };
+    final archSlug = switch ((os, arch)) {
+      (_, CoreCpuArch.x64) => 'x86_64',
+      (CorePlatformOs.windows, CoreCpuArch.arm64) => 'arm64',
+      (_, CoreCpuArch.arm64) => 'aarch64',
+    };
+    return '$osSlug-$archSlug';
+  }
+
+  String get displayLabel => switch ((os, arch)) {
+    (CorePlatformOs.windows, CoreCpuArch.x64) => 'Windows x64',
+    (CorePlatformOs.windows, CoreCpuArch.arm64) => 'Windows ARM64',
+    (CorePlatformOs.linux, CoreCpuArch.x64) => 'Linux x86_64',
+    (CorePlatformOs.linux, CoreCpuArch.arm64) => 'Linux ARM64',
+    (CorePlatformOs.macos, CoreCpuArch.x64) => 'macOS Intel',
+    (CorePlatformOs.macos, CoreCpuArch.arm64) => 'macOS Apple Silicon',
+  };
+
+  String get tunDriverLabel => switch (os) {
+    CorePlatformOs.windows => 'WinTUN',
+    CorePlatformOs.linux => 'TUN',
+    CorePlatformOs.macos => 'utun',
+  };
+
+  String assetFileName(String normalizedVersion) {
+    final v = CoreBinaryManager.normalizeVersion(normalizedVersion);
+    return 'easytier-$assetPlatformSlug-$v.zip';
+  }
+
+  static CoreCpuArch parseArchFromVersion(
+    String version, {
+    String? windowsProcessorArch,
+  }) {
+    final winArch = windowsProcessorArch?.trim().toLowerCase() ?? '';
+    if (winArch.contains('arm64') || winArch.contains('aarch64')) {
+      return CoreCpuArch.arm64;
+    }
+    final lower = version.toLowerCase();
+    if (lower.contains('arm64') ||
+        lower.contains('aarch64') ||
+        lower.contains('armv8')) {
+      return CoreCpuArch.arm64;
+    }
+    return CoreCpuArch.x64;
+  }
+
+  static CorePlatformTarget detectCurrent() {
+    final os = Platform.isWindows
+        ? CorePlatformOs.windows
+        : Platform.isMacOS
+            ? CorePlatformOs.macos
+            : CorePlatformOs.linux;
+    final arch = parseArchFromVersion(
+      Platform.version,
+      windowsProcessorArch:
+          Platform.isWindows
+              ? Platform.environment['PROCESSOR_ARCHITECTURE']
+              : null,
+    );
+    return CorePlatformTarget(os: os, arch: arch);
+  }
+}
+
 class CoreDownloadProgress {
   const CoreDownloadProgress({
     required this.mirrorLabel,
@@ -67,6 +155,7 @@ class CoreBinaryManager {
     http.Client? httpClient,
     CoreCommandExecutor? commandExecutor,
     this._isWindowsOverride,
+    this._platformTargetOverride,
   }) : _httpClient = httpClient ?? http.Client(),
        _commandExecutor = commandExecutor ?? _defaultCommandExecutor;
 
@@ -74,14 +163,31 @@ class CoreBinaryManager {
   final http.Client _httpClient;
   final CoreCommandExecutor _commandExecutor;
   final bool? _isWindowsOverride;
+  final CorePlatformTarget? _platformTargetOverride;
 
-  bool get _isWindows => _isWindowsOverride ?? Platform.isWindows;
+  CorePlatformTarget get platformTarget {
+    final explicit = _platformTargetOverride;
+    if (explicit != null) return explicit;
+    final winOverride = _isWindowsOverride;
+    if (winOverride != null) {
+      return winOverride
+          ? const CorePlatformTarget(
+              os: CorePlatformOs.windows,
+              arch: CoreCpuArch.x64,
+            )
+          : const CorePlatformTarget(
+              os: CorePlatformOs.linux,
+              arch: CoreCpuArch.x64,
+            );
+    }
+    return CorePlatformTarget.detectCurrent();
+  }
 
-  String get coreExecutableName =>
-      _isWindows ? 'easytier-core.exe' : 'easytier-core';
+  bool get _isWindows => platformTarget.isWindows;
 
-  String get cliExecutableName =>
-      _isWindows ? 'easytier-cli.exe' : 'easytier-cli';
+  String get coreExecutableName => platformTarget.coreExecutableName;
+
+  String get cliExecutableName => platformTarget.cliExecutableName;
 
   static Future<ProcessResult> _defaultCommandExecutor(
     String executable,
@@ -106,6 +212,7 @@ class CoreBinaryManager {
       final coreExists = corePath.isNotEmpty && File(corePath).existsSync();
       final cliExists = cliPath.isNotEmpty && File(cliPath).existsSync();
       final wintunExists =
+          _isWindows &&
           coreDir.isNotEmpty &&
           File(p.join(coreDir, 'wintun.dll')).existsSync();
       return ResolvedCoreBinaries(
@@ -128,7 +235,8 @@ class CoreBinaryManager {
       coreDir: coreDir,
       coreExists: File(corePath).existsSync(),
       cliExists: File(cliPath).existsSync(),
-      wintunExists: File(p.join(coreDir, 'wintun.dll')).existsSync(),
+      wintunExists:
+          _isWindows && File(p.join(coreDir, 'wintun.dll')).existsSync(),
       isCustomSource: false,
     );
   }
@@ -221,7 +329,7 @@ class CoreBinaryManager {
     required DownloadMirror mirror,
   }) {
     final v = normalizeVersion(version);
-    final asset = 'easytier-windows-x86_64-$v.zip';
+    final asset = platformTarget.assetFileName(v);
     final gitee = CoreDownloadCandidate(
       mirrorLabel: 'Gitee 镜像',
       url: Uri.parse(
@@ -255,6 +363,7 @@ class CoreBinaryManager {
     required void Function(CoreDownloadProgress progress) onProgress,
   }) async {
     final normalizedVersion = normalizeVersion(version);
+    final targetLabel = platformTarget.displayLabel;
     final coreDir = await getManagedCoreDirectory();
     if (!coreDir.existsSync()) {
       await coreDir.create(recursive: true);
@@ -283,6 +392,7 @@ class CoreBinaryManager {
             candidate.url,
             tempZip,
             mirrorLabel: candidate.mirrorLabel,
+            targetLabel: targetLabel,
             onProgress: onProgress,
           );
           downloadedFrom = candidate.mirrorLabel;
@@ -304,7 +414,7 @@ class CoreBinaryManager {
           mirrorLabel: downloadedFrom,
           downloadedBytes: await tempZip.length(),
           totalBytes: await tempZip.length(),
-          stageMessage: '正在校验并解压 Win64 内核...',
+          stageMessage: '正在校验并解压 $targetLabel 内核...',
         ),
       );
 
@@ -315,8 +425,12 @@ class CoreBinaryManager {
       );
       if (!resolved.coreExists || !resolved.cliExists) {
         throw StateError(
-          '解压后未找到完整内核文件（缺少 easytier-core.exe 或 easytier-cli.exe）',
+          '解压后未找到完整内核文件（缺少 $coreExecutableName 或 $cliExecutableName）',
         );
+      }
+      if (!_isWindows) {
+        await _ensureExecutable(resolved.corePath);
+        await _ensureExecutable(resolved.cliPath);
       }
       return resolved;
     } finally {
@@ -328,10 +442,19 @@ class CoreBinaryManager {
     }
   }
 
+  Future<void> _ensureExecutable(String filePath) async {
+    try {
+      await _commandExecutor('chmod', <String>['+x', filePath]);
+    } catch (_) {
+      // Ignore chmod failure on unsupported environments or restricted mocks.
+    }
+  }
+
   Future<void> _streamToFile(
     Uri url,
     File targetFile, {
     required String mirrorLabel,
+    required String targetLabel,
     required void Function(CoreDownloadProgress progress) onProgress,
   }) async {
     final request = http.Request('GET', url);
@@ -359,7 +482,7 @@ class CoreBinaryManager {
             mirrorLabel: mirrorLabel,
             downloadedBytes: downloaded,
             totalBytes: totalBytes,
-            stageMessage: '正在从 $mirrorLabel 下载 Win64 内核...',
+            stageMessage: '正在从 $mirrorLabel 下载 $targetLabel 内核...',
           ),
         );
       }
@@ -495,33 +618,65 @@ class CoreBinaryManager {
   }
 
   Future<bool> checkIsElevated() async {
-    if (!_isWindows) {
-      return true;
-    }
     try {
-      final result = await _commandExecutor('net', const ['session'])
+      if (_isWindows) {
+        final result = await _commandExecutor('net', const ['session'])
+            .timeout(const Duration(seconds: 4));
+        return result.exitCode == 0;
+      }
+      final result = await _commandExecutor('id', const ['-u'])
           .timeout(const Duration(seconds: 4));
-      return result.exitCode == 0;
+      return result.exitCode == 0 &&
+          result.stdout.toString().trim() == '0';
     } catch (_) {
       return false;
     }
   }
 
   Future<bool> relaunchAsAdministrator() async {
-    if (!_isWindows) {
-      return false;
-    }
     final exePath = Platform.resolvedExecutable;
-    final escaped = exePath.replaceAll("'", "''");
     try {
-      final result = await _commandExecutor('powershell.exe', <String>[
-        '-NoProfile',
-        '-WindowStyle',
-        'Hidden',
-        '-Command',
-        "Start-Process -FilePath '$escaped' -Verb RunAs",
-      ]);
-      return result.exitCode == 0;
+      if (_isWindows) {
+        final escaped = exePath.replaceAll("'", "''");
+        final result = await _commandExecutor('powershell.exe', <String>[
+          '-NoProfile',
+          '-WindowStyle',
+          'Hidden',
+          '-Command',
+          "Start-Process -FilePath '$escaped' -Verb RunAs",
+        ]);
+        return result.exitCode == 0;
+      }
+      if (platformTarget.isLinux) {
+        const preservedKeys = <String>[
+          'DISPLAY',
+          'XAUTHORITY',
+          'WAYLAND_DISPLAY',
+          'DBUS_SESSION_BUS_ADDRESS',
+          'XDG_RUNTIME_DIR',
+        ];
+        final envArgs = <String>['env'];
+        for (final key in preservedKeys) {
+          final value = Platform.environment[key];
+          if (value != null && value.isNotEmpty) {
+            envArgs.add('$key=$value');
+          }
+        }
+        envArgs.add(exePath);
+        final result = await _commandExecutor('pkexec', envArgs);
+        return result.exitCode == 0;
+      }
+      if (platformTarget.isMacos) {
+        final shellEscaped = exePath.replaceAll("'", "'\\''");
+        final script =
+            'do shell script "\'$shellEscaped\' >/dev/null 2>&1 &" with administrator privileges';
+        final result = await _commandExecutor('osascript', <String>[
+          '-e',
+          script,
+        ]);
+        return result.exitCode == 0;
+      }
+      return false;
     } catch (_) {
       return false;
     }

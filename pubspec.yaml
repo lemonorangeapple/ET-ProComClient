@@ -1,5 +1,5 @@
 name: et_procom_client
-description: "ET-ProComClient - EasyTier Community & Pro Edition Win64 Client."
+description: "ET-ProComClient - Cross-platform EasyTier Community, Pro & Terracotta Desktop Client."
 publish_to: 'none'
 
 version: 1.0.0+1
@@ -34,6 +34,10 @@ flutter:
     - assets/icons/tray_community.ico
     - assets/icons/tray_pro.ico
     - assets/icons/tray_terracotta.ico
+    - assets/icons/tray_idle.png
+    - assets/icons/tray_community.png
+    - assets/icons/tray_pro.png
+    - assets/icons/tray_terracotta.png
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
