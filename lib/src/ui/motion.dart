@@ -243,7 +243,9 @@ class SlidingPillBar extends StatelessWidget {
                                 curve: AppMotion.emphasizedDecelerate,
                                 child: segments[i].connectedDot
                                     ? Padding(
-                                        padding: const EdgeInsets.only(right: 6),
+                                        padding: const EdgeInsets.only(
+                                          right: 6,
+                                        ),
                                         child: AnimatedScale(
                                           scale: 1.0,
                                           duration: AppMotion.fast,
@@ -266,15 +268,18 @@ class SlidingPillBar extends StatelessWidget {
                                   curve: AppMotion.emphasized,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: i == safeIndex
-                                        ? FontWeight.w700
-                                        : FontWeight.w500,
-                                    color: i == safeIndex
-                                        ? scheme.onPrimaryContainer
-                                        : scheme.onSurfaceVariant,
-                                  ),
+                                  style: DefaultTextStyle.of(context).style
+                                      .merge(
+                                        TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: i == safeIndex
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                          color: i == safeIndex
+                                              ? scheme.onPrimaryContainer
+                                              : scheme.onSurfaceVariant,
+                                        ),
+                                      ),
                                   child: Text(segments[i].label),
                                 ),
                               ),

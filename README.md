@@ -42,67 +42,61 @@
 
 ## 界面预览
 
-### 主界面与模式切换
+### 三种模式
 
 <table align="center">
   <tr>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/01_community_connected.png" alt="社区版已连接" width="260" /><br/>
-      <strong>社区版（已连接）</strong><br/>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/01_community.png" alt="社区版" width="200" /><br/>
+      <strong>社区版</strong><br/>
       <sub>自填网络名 / 密码 / Peer URI，无内置公共节点</sub>
     </td>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/02_pro_device_login.png" alt="Pro 版设备码登录" width="260" /><br/>
-      <strong>Pro 版 OAuth 登录</strong><br/>
-      <sub>官方控制台设备码授权与工作区选择</sub>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/02_pro_device_login.png" alt="Pro 版设备码登录" width="200" /><br/>
+      <strong>Pro 版登录</strong><br/>
+      <sub>官方控制台设备码授权</sub>
     </td>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/03_pro_connected.png" alt="Pro 版已连接" width="260" /><br/>
-      <strong>Pro 版（已连接）</strong><br/>
-      <sub>自动注册凭据，切换网络自动卸载旧节点</sub>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/03_terracotta_host.png" alt="陶瓦联机房主" width="200" /><br/>
+      <strong>陶瓦联机：创建房间</strong><br/>
+      <sub>生成 U/XXXX 邀请码，内置节点已锁定</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/04_terracotta_guest.png" alt="陶瓦联机房客" width="200" /><br/>
+      <strong>陶瓦联机：加入房间</strong><br/>
+      <sub>邀请码实时校验，自动映射 Minecraft 端口</sub>
     </td>
   </tr>
 </table>
 
-### 高级设置、节点监控与深色模式
+### 高级设置、日志与深色模式
 
 <table align="center">
   <tr>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/04_advanced_settings_community.png" alt="社区版高级设置" width="260" /><br/>
-      <strong>社区版高级设置</strong><br/>
-      <sub>路由、KCP/QUIC/FEC、加密与命令预览</sub>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/05_advanced_terracotta.png" alt="陶瓦联机高级设置" width="200" /><br/>
+      <strong>陶瓦高级设置</strong><br/>
+      <sub>HMCL 统一内置节点（只读锁定）、P2P、局域网广播</sub>
     </td>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/05_advanced_settings_system.png" alt="内核与系统设置" width="260" /><br/>
-      <strong>内核与系统设置</strong><br/>
-      <sub>跨平台镜像下载、自定义路径与权限状态</sub>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/06_advanced_system.png" alt="内核与系统设置" width="200" /><br/>
+      <strong>内核与系统</strong><br/>
+      <sub>跨平台镜像下载与权限状态</sub>
     </td>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/08_dark_mode.png" alt="深色模式" width="260" /><br/>
-      <strong>Material You 深色模式</strong><br/>
-      <sub>随当前模式动态生成种子色与 tonal surface</sub>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/07_logs.png" alt="运行日志" width="200" /><br/>
+      <strong>脱敏运行日志</strong><br/>
+      <sub>级别筛选、关键字检索、一键复制</sub>
     </td>
-  </tr>
-  <tr>
-    <td align="center" colspan="3">
-      <table align="center">
-        <tr>
-          <td align="center" width="50%">
-            <img src="docs/screenshots/06_peers_detail.png" alt="节点与连接详情" width="300" /><br/>
-            <strong>节点与连接详情</strong><br/>
-            <sub>实时虚拟 IP、RTT 延迟、直连/中继链路与流量速率</sub>
-          </td>
-          <td align="center" width="50%">
-            <img src="docs/screenshots/07_logs_viewer.png" alt="运行日志" width="300" /><br/>
-            <strong>脱敏实时运行日志</strong><br/>
-            <sub>按级别筛选、关键字检索、密钥自动脱敏与一键复制</sub>
-          </td>
-        </tr>
-      </table>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/08_dark_terracotta.png" alt="深色模式" width="200" /><br/>
+      <strong>Material You 深色</strong><br/>
+      <sub>动态种子色与 tonal surface</sub>
     </td>
   </tr>
 </table>
+
+> 截图由 Flutter 控件测试以 `450 x 700` 逻辑尺寸、2 倍像素渲染，界面语言 zh-CN，主字体族为 Microsoft YaHei（微软雅黑）；在未安装雅黑的环境中以 Noto Sans CJK SC 简体字形回退。
 
 > 注：以上截图为客户端界面示意快照；最新版本已完成 **Material You（M3 Expressive）** 动态色彩升级、流畅过渡动效与跨平台桌面端适配。
 
@@ -266,22 +260,22 @@ flutter build macos --release
 
 ```text
 ET-ProComClient/
-├── .github/workflows/
-│   └── build-cross-platform.yml     # 三端自动分析、测试与打包流水线
-├── assets/icons/                    # Windows .ico 与 Linux/macOS .png 托盘图标
-├── docs/screenshots/                # README 展示截图
-├── lib/
-│   ├── main.dart                    # 应用入口与动态主题挂载
-│   └── src/
-│       ├── models/                  # 模式、设置、社区版、Pro 版与陶瓦数据模型
-│       ├── services/                # 内核托管、进程调度、轮询、Pro API、Scaffolding、托盘
-│       ├── state/                   # AppController 单网络状态机
-│       ├── theme/                   # Material You 动态主题与跨平台字体栈
-│       └── ui/                      # 主界面、高级设置、节点详情、日志与动效原语
-├── linux/                           # Linux GTK Runner
-├── macos/                           # macOS Cocoa Runner 与 Entitlements
-├── windows/                         # Windows Win32 Runner 与 UAC 清单
-└── test/                            # 单元与 Widget 测试（42 项）
+|-- .github/workflows/
+|   `-- build-cross-platform.yml     # 三端自动分析、测试与打包流水线
+|-- assets/icons/                    # Windows .ico 与 Linux/macOS .png 托盘图标
+|-- docs/screenshots/                # README 展示截图
+|-- lib/
+|   |-- main.dart                    # 应用入口与动态主题挂载
+|   `-- src/
+|       |-- models/                  # 模式、设置、社区版、Pro 版与陶瓦数据模型
+|       |-- services/                # 内核托管、进程调度、轮询、Pro API、Scaffolding、托盘
+|       |-- state/                   # AppController 单网络状态机
+|       |-- theme/                   # Material You 动态主题与跨平台字体栈
+|       `-- ui/                      # 主界面、高级设置、节点详情、日志与动效原语
+|-- linux/                           # Linux GTK Runner
+|-- macos/                           # macOS Cocoa Runner 与 Entitlements
+|-- windows/                         # Windows Win32 Runner 与 UAC 清单
+`-- test/                            # 单元与 Widget 测试（42 项）
 ```
 
 ---

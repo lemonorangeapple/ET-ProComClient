@@ -72,6 +72,7 @@ class AppTheme {
       brightness: brightness,
       colorScheme: scheme,
       scaffoldBackgroundColor: scheme.surface,
+      fontFamily: 'Microsoft YaHei',
       fontFamilyFallback: fontFallback,
       visualDensity: VisualDensity.compact,
       dividerColor: scheme.outlineVariant.withValues(alpha: 0.6),
@@ -80,9 +81,7 @@ class AppTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       ),
       inputDecorationTheme: InputDecorationTheme(
         isDense: true,
@@ -127,9 +126,7 @@ class AppTheme {
         ),
       ),
       textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(
-          shape: const StadiumBorder(),
-        ),
+        style: TextButton.styleFrom(shape: const StadiumBorder()),
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
@@ -157,8 +154,15 @@ class AppTheme {
         side: BorderSide.none,
         backgroundColor: scheme.surfaceContainerHigh,
         selectedColor: scheme.secondaryContainer,
-        labelStyle: TextStyle(fontSize: 11.5, color: scheme.onSurface),
+        labelStyle: TextStyle(
+          fontFamily: 'Microsoft YaHei',
+          fontFamilyFallback: fontFallback,
+          fontSize: 11.5,
+          color: scheme.onSurface,
+        ),
         secondaryLabelStyle: TextStyle(
+          fontFamily: 'Microsoft YaHei',
+          fontFamilyFallback: fontFallback,
           fontSize: 11.5,
           color: scheme.onSecondaryContainer,
         ),

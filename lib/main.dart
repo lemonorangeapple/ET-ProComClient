@@ -25,10 +25,10 @@ Future<void> main() async {
   final processRunner = CoreProcessRunner();
   final statusPoller = CoreStatusPoller();
   final isDesktop =
-      !kIsWeb &&
-      (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
-  final TrayService trayService =
-      isDesktop ? DesktopTrayService() : NoopTrayService();
+      !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
+  final TrayService trayService = isDesktop
+      ? DesktopTrayService()
+      : NoopTrayService();
 
   final controller = AppController(
     settingsStore: settingsStore,

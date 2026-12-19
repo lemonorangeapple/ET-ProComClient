@@ -151,7 +151,10 @@ class _LogsPageState extends State<LogsPage> {
                           hintText: '搜索关键词或模块名...',
                           filled: true,
                           fillColor: scheme.surfaceContainerHigh,
-                          prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            size: 18,
+                          ),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(999),
                             borderSide: BorderSide.none,
@@ -174,7 +177,10 @@ class _LogsPageState extends State<LogsPage> {
                                     _searchController.clear();
                                     setState(() {});
                                   },
-                                  icon: const Icon(Icons.close_rounded, size: 16),
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    size: 16,
+                                  ),
                                 ),
                         ),
                       ),
@@ -204,7 +210,8 @@ class _LogsPageState extends State<LogsPage> {
                     _LevelChip(
                       label: 'ERROR',
                       selected: _levelFilter == LogLevel.error,
-                      onTap: () => setState(() => _levelFilter = LogLevel.error),
+                      onTap: () =>
+                          setState(() => _levelFilter = LogLevel.error),
                     ),
                   ],
                 ),
@@ -304,6 +311,8 @@ class _LevelChip extends StatelessWidget {
       label: Text(
         label,
         style: TextStyle(
+          fontFamily: 'Microsoft YaHei',
+          fontFamilyFallback: AppTheme.fontFallback,
           fontSize: 11.5,
           fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
         ),
